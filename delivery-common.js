@@ -1,0 +1,29 @@
+const DELIVERY_FEE = 50;
+const DELIVERY_MAX_QUANTITY = 99;
+const DELIVERY_MAX_ITEMS = 100;
+
+function deliveryMoney(value) {
+  const locale = document.documentElement.lang === "sq" ? "sq-AL" : "en-GB";
+  return `${Number(value).toLocaleString(locale, { maximumFractionDigits: 2 })} ALL`;
+}
+
+function escapeDeliveryText(value) {
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(value ?? "").replace(/[&<>"']/g, (character) => entities[character]);
+}
+
+function deliveryOrderReference(id) {
+  // Legacy orders and new orders both use UUIDs.
+  return String(id).slice(-8).toUpperCase();
+}
+
+// Older versions copied customer records into browser storage on both order pages.
+try { localStorage.removeItem("thefox.orders"); } catch { /* Storage may be unavailable. */ }
+document.cookie = "thefox.orders=; Max-Age=0; path=/; SameSite=Lax";
+try {
+  const previous = JSON.parse(window.name);
+  if (previous && Object.hasOwn(previous, "thefox.orders")) {
+    delete previous["thefox.orders"];
+    window.name = JSON.stringify(previous);
+  }
+} catch { /* window.name may contain unrelated data. */ }

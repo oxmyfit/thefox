@@ -1,5 +1,4 @@
 const STORAGE_KEYS = {
-  menu: "thefox.menu",
   reservations: "thefox.reservations",
   events: "thefox.events",
 };
@@ -24,42 +23,14 @@ const defaultMenu = [
 const form = document.querySelector("#menuForm");
 const rows = document.querySelector("#adminMenuRows");
 const search = document.querySelector("#menuSearch");
-const gateForm = document.querySelector("#gateForm");
-const gateMessage = document.querySelector("#gateMessage");
-const ACCESS_HASH = "1776dc47634a98b57669c04590e086cb07b44155ba3e4920933b38d78c200461";
-const ACCESS_MASK = [43, 10, 7, 28, 15, 3, 15, 92, 94, 92, 88, 46];
-const SESSION_KEY = "thefox.admin.unlocked";
-
-async function digestCode(value) {
-  if (!crypto.subtle) return "";
-  const bytes = new TextEncoder().encode(value);
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function matchesFallback(value) {
-  return [...value].map((char) => char.charCodeAt(0) ^ 110).every((code, index) => code === ACCESS_MASK[index]) && value.length === ACCESS_MASK.length;
-}
-
-async function canUnlock(value) {
-  const code = String(value).trim();
-  try {
-    return (await digestCode(code)) === ACCESS_HASH || matchesFallback(code);
-  } catch {
-    return matchesFallback(code);
-  }
-}
-
-function unlockDashboard() {
-  document.body.classList.remove("locked");
-  document.querySelector("#adminGate").hidden = true;
-  document.querySelectorAll(".protected-content").forEach((element) => {
-    element.hidden = false;
-  });
-  renderAll();
-  syncCloudMenu();
-  window.lucide?.createIcons();
-}
+const menuMessage = document.querySelector("#menuMessage");
+let menu = [];
+let menuReady = false;
+let savingMenu = false;
+let staffOpen = false;
+let staffVersion = 0;
+let menuRequest = 0;
+let subscriptions = [];
 
 function readStore(key, fallback) {
   try {
@@ -94,55 +65,23 @@ function readStore(key, fallback) {
   return fallback;
 }
 
-function writeStore(key, value) {
-  const serialized = JSON.stringify(value);
-
+async function changeMenu(mutation) {
+  if (!staffOpen || !menuReady || savingMenu) return false;
+  savingMenu = true;
+  menuMessage.textContent = "";
+  renderMenuRows();
+  let saved = false;
   try {
-    localStorage.setItem(key, serialized);
+    await mutation();
+    saved = true;
+    await syncCloudMenu();
   } catch {
-    // Ignore localStorage write failures for restricted browser contexts.
+    if (staffOpen) menuMessage.textContent = "Could not save the menu change. Please try again.";
+  } finally {
+    savingMenu = false;
+    if (staffOpen) renderMenuRows();
   }
-
-  try {
-    document.cookie = `${encodeURIComponent(key)}=${encodeURIComponent(serialized)}; path=/; SameSite=Lax`;
-  } catch {
-    // Ignore cookie write failures.
-  }
-
-  try {
-    const payload = window.name ? JSON.parse(window.name) : {};
-    payload[key] = value;
-    window.name = JSON.stringify(payload);
-  } catch {
-    // Ignore window.name write failures.
-  }
-}
-
-function notifyMenuUpdate() {
-  window.dispatchEvent(new CustomEvent("thefox:menu-updated", { detail: { menu: getMenu() } }));
-}
-
-function getMenu() {
-  const menu = readStore(STORAGE_KEYS.menu, null);
-  if (menu) return menu;
-  writeStore(STORAGE_KEYS.menu, defaultMenu);
-  return defaultMenu;
-}
-
-async function setMenu(menu) {
-  writeStore(STORAGE_KEYS.menu, menu);
-  if (window.thefoxCloud) {
-    try {
-      await window.thefoxCloud.saveMenu(menu);
-    } catch (error) {
-      console.error("Supabase menu save failed.", error);
-    }
-  }
-  notifyMenuUpdate();
-}
-
-function escapeAttr(value) {
-  return String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  return saved;
 }
 
 function resetForm() {
@@ -153,28 +92,31 @@ function resetForm() {
 
 function renderMenuRows() {
   const term = search.value.trim().toLowerCase();
-  const menu = getMenu().filter((item) => {
-    const haystack = `${item.name} ${item.category} ${item.description}`.toLowerCase();
+  form.querySelector("button[type=submit]").disabled = !menuReady || savingMenu;
+  document.querySelector("#resetMenu").disabled = !menuReady || savingMenu;
+  document.querySelector("#exportMenu").disabled = !menuReady;
+  const visible = menu.filter((item) => {
+    const haystack = `${escapeDeliveryText(item.name)} ${escapeDeliveryText(item.category)} ${escapeDeliveryText(item.description)}`.toLowerCase();
     return haystack.includes(term);
   });
 
-  rows.innerHTML = menu
+  rows.innerHTML = visible.length ? visible
     .map(
       (item) => `
         <tr>
           <td>
-            <strong>${item.name}</strong><br />
-            <span>${item.description}</span>
+            <strong>${escapeDeliveryText(item.name)}</strong><br />
+            <span>${escapeDeliveryText(item.description)}</span>
           </td>
-          <td>${item.category}</td>
+          <td>${escapeDeliveryText(item.category)}</td>
           <td>${Number(item.price).toLocaleString("en-US")} ALL</td>
           <td>${item.featured ? '<span class="badge">Featured</span>' : "Standard"}</td>
           <td>
             <div class="table-actions">
-              <button class="mini-button" type="button" data-edit="${escapeAttr(item.id)}" title="Edit ${escapeAttr(item.name)}" aria-label="Edit ${escapeAttr(item.name)}">
+              <button class="mini-button" type="button" data-edit="${escapeDeliveryText(item.id)}" title="Edit ${escapeDeliveryText(item.name)}" aria-label="Edit ${escapeDeliveryText(item.name)}">
                 <i data-lucide="pencil"></i>
               </button>
-              <button class="mini-button danger" type="button" data-delete="${escapeAttr(item.id)}" title="Delete ${escapeAttr(item.name)}" aria-label="Delete ${escapeAttr(item.name)}">
+              <button class="mini-button danger" type="button" data-delete="${escapeDeliveryText(item.id)}" ${savingMenu ? "disabled" : ""} title="Delete ${escapeDeliveryText(item.name)}" aria-label="Delete ${escapeDeliveryText(item.name)}">
                 <i data-lucide="trash-2"></i>
               </button>
             </div>
@@ -182,7 +124,7 @@ function renderMenuRows() {
         </tr>
       `,
     )
-    .join("");
+    .join("") : `<tr><td colspan="5">${menuReady ? "No matching menu items." : "Menu unavailable."}</td></tr>`;
 
   window.lucide?.createIcons();
 }
@@ -196,9 +138,8 @@ function formatReservationDate(value) {
     : date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
 }
 
-async function renderRequests(key, targetId) {
-  const target = document.querySelector(targetId);
-  if (!target) return;
+async function renderRequests() {
+  const version = staffVersion;
 
   let reservations = [];
   let events = [];
@@ -219,6 +160,8 @@ async function renderRequests(key, targetId) {
     events = readStore(STORAGE_KEYS.events, []);
   }
 
+  if (!staffOpen || version !== staffVersion) return;
+
   const datedReservations = reservations.filter((item) => item.reservation_date === selectedReservationDate);
   const datedEvents = events.filter((item) => (item.event_date || getCreatedDate(item.created_at)) === selectedReservationDate);
 
@@ -236,14 +179,14 @@ async function renderRequests(key, targetId) {
     ? datedReservations.map((item) => `
         <div class="request-item">
           <div class="request-item-header">
-            <strong>${item.customer_name || item.name}</strong>
-            <span class="status-pill status-${item.status || "new"}">${item.status || "new"}</span>
+            <strong>${escapeDeliveryText(item.customer_name || item.name)}</strong>
+            <span class="status-pill status-${escapeDeliveryText(item.status || "new")}">${escapeDeliveryText(item.status || "new")}</span>
           </div>
-          <span>${item.reservation_time || item.time || ""} — ${item.guests || 0} guests</span>
-          <span>${item.email || ""} ${item.phone || ""}</span>
+          <span>${escapeDeliveryText(item.reservation_time || item.time || "")} — ${escapeDeliveryText(item.guests || 0)} guests</span>
+          <span>${escapeDeliveryText(item.email || "")} ${escapeDeliveryText(item.phone || "")}</span>
           <div class="order-actions">
-            <button class="accept-order" type="button" data-reservation-action="accepted" data-reservation-id="${item.id}">Accept</button>
-            <button class="deny-order" type="button" data-reservation-action="denied" data-reservation-id="${item.id}">Deny</button>
+            <button class="accept-order" type="button" data-reservation-action="accepted" data-reservation-id="${escapeDeliveryText(item.id)}">Accept</button>
+            <button class="deny-order" type="button" data-reservation-action="denied" data-reservation-id="${escapeDeliveryText(item.id)}">Deny</button>
           </div>
         </div>`).join("")
     : '<p class="empty-state">No reservations for this date.</p>';
@@ -251,9 +194,9 @@ async function renderRequests(key, targetId) {
   eventTarget.innerHTML = datedEvents.length
     ? datedEvents.map((item) => `
         <div class="request-item">
-          <strong>${item.customer_name || item.name}</strong>
-          <span>${item.event_date || item.date || ""} — ${item.guests || 0} guests</span>
-          <span>${item.email || ""} ${item.phone || ""}</span>
+          <strong>${escapeDeliveryText(item.customer_name || item.name)}</strong>
+          <span>${escapeDeliveryText(item.event_date || item.date || "")} — ${escapeDeliveryText(item.guests || 0)} guests</span>
+          <span>${escapeDeliveryText(item.email || "")} ${escapeDeliveryText(item.phone || "")}</span>
         </div>`).join("")
     : '<p class="empty-state">No event inquiries for this date.</p>';
 
@@ -281,36 +224,28 @@ function getCreatedDate(value) {
 }
 
 async function renderAll() {
+  if (!staffOpen) return;
   renderMenuRows();
-  await renderRequests(STORAGE_KEYS.reservations, "#reservationRows");
+  await renderRequests();
 }
 
 async function syncCloudMenu() {
-  if (!window.thefoxCloud) return;
+  if (!staffOpen) return;
+  const request = ++menuRequest;
   try {
-    const menu = await window.thefoxCloud.getMenu();
-    if (menu.length) {
-      writeStore(STORAGE_KEYS.menu, menu);
-      renderAll();
-    }
-  } catch (error) {
-    console.warn("Could not synchronize admin menu from Supabase.", error);
+    const latest = await window.thefoxCloud.getMenu();
+    if (request !== menuRequest) return;
+    menu = latest;
+    menuReady = true;
+    if (menuMessage.dataset.loadError) menuMessage.textContent = "";
+    delete menuMessage.dataset.loadError;
+  } catch {
+    if (request !== menuRequest) return;
+    menuMessage.textContent = "Could not load the delivery menu. Reload to try again.";
+    menuMessage.dataset.loadError = "true";
   }
+  renderMenuRows();
 }
-
-window.thefoxCloud?.subscribe("menu_items", () => syncCloudMenu());
-
-gateForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const code = new FormData(gateForm).get("code");
-  if (await canUnlock(code)) {
-    sessionStorage.setItem(SESSION_KEY, "1");
-    gateForm.reset();
-    unlockDashboard();
-    return;
-  }
-  gateMessage.textContent = "Incorrect code.";
-});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -324,11 +259,14 @@ form.addEventListener("submit", async (event) => {
     price: Number(data.price),
     featured: data.featured === "on",
   };
-  const menu = getMenu();
-  const nextMenu = data.id ? menu.map((entry) => (entry.id === id ? item : entry)) : [item, ...menu];
-  await setMenu(nextMenu);
-  resetForm();
-  renderAll();
+  if (!item.name) {
+    menuMessage.textContent = "Enter a name for this menu item.";
+    form.elements.name.focus();
+    return;
+  }
+  const existing = menu.find((entry) => entry.id === id);
+  const position = existing?.position ?? (menu.length ? menu[0].position - 1 : 0);
+  if (await changeMenu(() => window.thefoxCloud.saveMenuItem(item, position, Boolean(data.id)))) resetForm();
 });
 
 rows.addEventListener("click", (event) => {
@@ -336,7 +274,7 @@ rows.addEventListener("click", (event) => {
   const deleteButton = event.target.closest("[data-delete]");
 
   if (editButton) {
-    const item = getMenu().find((entry) => entry.id === editButton.dataset.edit);
+    const item = menu.find((entry) => entry.id === editButton.dataset.edit);
     if (!item) return;
     form.elements.id.value = item.id;
     form.elements.name.value = item.name;
@@ -349,19 +287,17 @@ rows.addEventListener("click", (event) => {
   }
 
   if (deleteButton) {
-    setMenu(getMenu().filter((entry) => entry.id !== deleteButton.dataset.delete)).then(() => renderAll());
+    changeMenu(() => window.thefoxCloud.deleteMenuItem(deleteButton.dataset.delete));
   }
 });
 
 search.addEventListener("input", renderMenuRows);
 document.querySelector("#clearForm").addEventListener("click", resetForm);
 document.querySelector("#resetMenu").addEventListener("click", async () => {
-  await setMenu(defaultMenu);
-  resetForm();
-  renderAll();
+  if (await changeMenu(() => window.thefoxCloud.saveMenu(defaultMenu))) resetForm();
 });
 document.querySelector("#exportMenu").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(getMenu(), null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(menu, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -379,13 +315,29 @@ document.querySelector("#reservationDate")?.addEventListener("change", (event) =
   renderAll();
 });
 
-window.thefoxCloud?.subscribe("reservations", () => renderAll());
-window.thefoxCloud?.subscribe("event_inquiries", () => renderAll());
-
-document.addEventListener("DOMContentLoaded", () => {
-  if (sessionStorage.getItem(SESSION_KEY) === "1") {
-    unlockDashboard();
-    return;
-  }
-  window.lucide?.createIcons();
+connectStaffDashboard({
+  onOpen() {
+    staffOpen = true;
+    renderAll();
+    syncCloudMenu();
+    subscriptions = [
+      window.thefoxCloud.subscribe("menu_items", syncCloudMenu),
+      window.thefoxCloud.subscribe("reservations", renderRequests),
+      window.thefoxCloud.subscribe("event_inquiries", renderRequests),
+    ];
+  },
+  onClose() {
+    staffOpen = false;
+    ++staffVersion;
+    ++menuRequest;
+    subscriptions.forEach((subscription) => window.thefoxSupabase.removeChannel(subscription));
+    menu = [];
+    menuReady = false;
+    menuMessage.textContent = "";
+    ["#adminMenuRows", "#reservationRows", "#eventRows"].forEach((selector) => {
+      document.querySelector(selector).replaceChildren();
+    });
+    resetForm();
+  },
 });
+window.lucide?.createIcons();

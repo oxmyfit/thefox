@@ -3,124 +3,129 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>The Fox Delivery | Order Online</title>
-    <meta
-      name="description"
-      content="Order delivery from The Fox online. Explore our menu, add items to your cart, and place a delivery request in minutes."
-    />
+    <title>Delivery | The Fox</title>
+    <meta name="description" content="Browse The Fox menu and order delivery in Kavajë." />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="delivery.css" />
     <script src="https://unpkg.com/lucide@latest" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
     <script src="supabase-config.js" defer></script>
     <script src="i18n.js" defer></script>
+    <script src="delivery-common.js" defer></script>
     <script src="order.js" defer></script>
   </head>
   <body class="order-body">
-    <header class="site-header order-header">
-      <a class="brand" href="index.html" aria-label="The Fox home">
-        <span class="brand-mark"><img src="assets/thefox-logo.svg" alt="" /></span>
-        <span>The Fox</span>
-      </a>
-      <button class="mobile-menu-toggle" type="button" aria-expanded="false" aria-controls="primaryNav" aria-label="Open menu">
-        <span>Menu</span>
-        <i data-lucide="chevron-down"></i>
-      </button>
-      <nav class="nav-links" id="primaryNav" aria-label="Primary navigation">
-        <a href="index.html" data-i18n="about">Home</a>
-        <a href="index.html#about" data-i18n="about">About</a>
-        <a href="index.html#menu" data-i18n="menu">Menu</a>
-        <a href="order.html" aria-current="page" data-i18n="delivery">Delivery</a>
-      </nav>
-      <div class="language-switch" aria-label="Choose language">
-        <button type="button" data-lang="sq" aria-label="Shqip">🇦🇱</button>
-        <button type="button" data-lang="en" aria-label="English">🇬🇧</button>
-      </div>
-      <div class="header-actions">
-        <a class="solid-button" id="openCartButton" href="#checkout" data-i18n="cart">Checkout</a>
+    <header class="delivery-header">
+      <div class="delivery-header-inner">
+        <a class="brand" href="index.html" aria-label="The Fox">
+          <img src="assets/thefox-logo.svg" alt="" width="45" height="34" />
+          <span>The Fox</span>
+        </a>
+        <nav class="delivery-nav" aria-label="Primary navigation" data-i18n-aria="primaryNav">
+          <a href="index.html" data-i18n="home">Home</a>
+          <a href="order.html" aria-current="page" data-i18n="delivery">Delivery</a>
+        </nav>
+        <div class="delivery-tools">
+          <div class="language-switch" aria-label="Language" data-i18n-aria="languageLabel">
+            <button type="button" data-lang="sq" aria-label="Shqip">SQ</button>
+            <button type="button" data-lang="en" aria-label="English">EN</button>
+          </div>
+          <a class="delivery-button header-cart" href="#checkout">
+            <i data-lucide="shopping-bag"></i><span data-i18n="cart">Cart</span><span class="cart-bubble" id="headerCount">0</span>
+          </a>
+        </div>
       </div>
     </header>
 
-    <main class="order-shell">
+    <main class="delivery-shell">
       <section class="delivery-hero">
-        <div class="delivery-copy">
-          <p class="eyebrow" data-i18n="fastDelivery">Fast delivery</p>
+        <div>
+          <p class="eyebrow" data-i18n="location">Kavajë delivery</p>
           <h1 data-i18n="freshDoor">Fresh from The Fox to your door.</h1>
-          <p data-i18n="deliveryCopy">
-            Browse the same menu from the restaurant, add your favourites, and place a quick delivery request.
-          </p>
-        </div>
-        <div class="delivery-badges">
-          <span><i data-lucide="clock-3"></i> <span data-i18n="minutes">15–30 min</span></span>
-          <span><i data-lucide="map-pin"></i> <span data-i18n="location">Kavajë delivery</span></span>
-          <span><i data-lucide="wallet"></i> <span data-i18n="cash">Cash on delivery</span></span>
+          <ul class="delivery-facts">
+            <li><i data-lucide="bike"></i><span data-i18n="deliveryFeeLabel">Delivery fee</span><span id="heroFee"></span></li>
+            <li><i data-lucide="banknote"></i><span data-i18n="cash">Cash on delivery</span></li>
+          </ul>
         </div>
       </section>
-
-      <section class="delivery-layout">
-        <div class="catalog-panel">
-          <div class="topbar">
-            <div>
-              <p class="eyebrow small" data-i18n="menu">Menu</p>
-              <h2 data-i18n="orderNow">Order now</h2>
-            </div>
-            <div class="search-box compact">
-              <i data-lucide="search"></i>
-              <input id="menuSearch" type="search" placeholder="Search dishes" />
-            </div>
-          </div>
-          <div class="menu-toolbar" id="menuFilters" aria-label="Menu categories"></div>
-          <div id="menuGrid" class="delivery-grid" aria-live="polite"></div>
+      <section class="order-feedback" id="orderReceipt" tabindex="-1" aria-labelledby="receiptTitle" hidden>
+        <i data-lucide="circle-check"></i>
+        <div>
+          <h2 id="receiptTitle" data-i18n="receiptTitle">Order request sent</h2>
+          <p data-i18n="receiptCopy">The Fox will review your order and contact you if needed.</p>
+          <p id="receiptDetails"></p>
         </div>
+      </section>
+      <div class="delivery-layout">
+        <section class="catalog-panel" aria-labelledby="menuTitle">
+          <div class="catalog-heading">
+            <h2 id="menuTitle" data-i18n="deliveryMenu">Delivery menu</h2>
+            <label class="delivery-search">
+              <i data-lucide="search"></i>
+              <span class="delivery-sr-only" data-i18n="searchDishes">Search dishes</span>
+              <input id="menuSearch" type="search" data-i18n-placeholder="searchDishes" placeholder="Search dishes" />
+            </label>
+          </div>
+          <div class="catalog-filters" id="menuFilters"></div>
+          <div id="menuGrid"></div>
+          <button class="delivery-button secondary" id="retryMenu" type="button" data-i18n="tryAgain" hidden>Try again</button>
+          <p class="delivery-sr-only" id="menuStatus" role="status"></p>
+        </section>
 
-        <aside class="checkout-panel" id="checkout">
+        <aside class="checkout-panel" id="checkout" aria-labelledby="cartTitle" tabindex="-1">
           <div class="checkout-header">
-            <div>
-              <p class="eyebrow small" data-i18n="yourOrder">Your order</p>
-              <h2 data-i18n="cart">Cart</h2>
+            <div class="cart-heading">
+              <i data-lucide="shopping-bag"></i>
+              <div>
+                <h2 id="cartTitle" data-i18n="yourOrder">Your order</h2>
+                <span id="cartCount"></span>
+              </div>
             </div>
-            <button class="close-cart-button" id="closeCartButton" type="button" aria-label="Close cart">×</button>
-            <span class="cart-count" id="cartCount">0 items</span>
+            <button class="delivery-button secondary close-cart-button" id="closeCartButton" type="button" autofocus data-i18n-aria="closeCart" aria-label="Close cart">
+              <i data-lucide="x"></i>
+            </button>
           </div>
-
-          <div id="cartItems" class="cart-items empty">
-            <p data-i18n="cartEmpty">Your cart is empty. Add a few favourites to get started.</p>
+          <div id="cartItems" class="cart-items"></div>
+          <div id="checkoutDetails" hidden>
+            <dl class="delivery-totals">
+              <div><dt data-i18n="subtotal">Subtotal</dt><dd id="subtotal"></dd></div>
+              <div><dt data-i18n="deliveryFee">Delivery</dt><dd id="deliveryFee"></dd></div>
+              <div><dt data-i18n="total">Total</dt><dd id="total"></dd></div>
+            </dl>
           </div>
-
-          <div class="totals">
-            <div><span data-i18n="subtotal">Subtotal</span><strong id="subtotal">0 ALL</strong></div>
-            <div><span data-i18n="deliveryFee">Delivery</span><strong id="deliveryFee">0 ALL</strong></div>
-            <div class="grand-total"><span data-i18n="total">Total</span><strong id="total">0 ALL</strong></div>
-          </div>
-
-          <form id="orderForm" class="delivery-form">
-            <div class="field-row two-up">
-              <label>
-                <span data-i18n="fullName">Full name</span>
-                <input name="name" required />
-              </label>
-              <label>
-                <span data-i18n="phone">Phone</span>
-                <input name="phone" type="tel" required />
-              </label>
-            </div>
-
+          <p class="checkout-message" id="orderMessage" role="status"></p>
+          <form id="orderForm" class="delivery-form" hidden>
+            <h3 data-i18n="deliveryDetails">Delivery details</h3>
+            <label>
+              <span data-i18n="fullName">Full name</span>
+              <input name="name" autocomplete="name" maxlength="100" required />
+            </label>
+            <label>
+              <span data-i18n="phone">Phone</span>
+              <input name="phone" type="tel" autocomplete="tel" maxlength="40" required />
+            </label>
             <label>
               <span data-i18n="address">Delivery address</span>
-              <input name="address" required />
+              <input name="address" autocomplete="street-address" maxlength="300" data-i18n-placeholder="addressHint" placeholder="Street, building, apartment" required />
             </label>
-
             <label>
-              <span data-i18n="kitchenNotes">Notes for the kitchen</span>
-              <textarea name="notes" rows="3" placeholder="Extra sauce, no onions, etc."></textarea>
+              <span data-i18n="optionalNotes">Order notes (optional)</span>
+              <textarea name="notes" rows="2" maxlength="500"></textarea>
             </label>
-
-            <button class="solid-button submit-order" type="submit" data-i18n="placeOrder">Place delivery order</button>
-            <p id="orderMessage" class="form-message" role="status"></p>
+            <button class="delivery-button" id="submitOrder" type="submit" data-i18n="placeOrder">Place delivery order</button>
+            <p class="payment-note"><i data-lucide="banknote"></i><span data-i18n="cash">Cash on delivery</span></p>
           </form>
         </aside>
-      </section>
+      </div>
     </main>
-    <div class="cart-backdrop" id="cartBackdrop" hidden></div>
+    <div class="mobile-cart-bar" id="mobileCartBar" hidden>
+      <button class="delivery-button" id="mobileCartButton" type="button">
+        <span><i data-lucide="shopping-bag"></i><span data-i18n="viewCart">View cart</span><span class="cart-bubble" id="mobileCount"></span></span>
+        <strong id="mobileTotal"></strong>
+      </button>
+    </div>
+    <dialog id="cartDialog" class="cart-dialog" aria-labelledby="cartTitle"></dialog>
+    <p class="delivery-sr-only" id="cartAnnouncement" role="status"></p>
   </body>
 </html>

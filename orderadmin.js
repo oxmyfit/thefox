@@ -1,341 +1,247 @@
-const STORAGE_KEYS = {
-  menu: "thefox.menu",
-  orders: "thefox.orders",
-};
+const list = document.querySelector("#ordersList");
+const dateInput = document.querySelector("#ordersDate");
+const refresh = document.querySelector("#refreshOrders");
+const feedback = document.querySelector("#ordersFeedback");
+const livePill = document.querySelector("#livePill");
+const sound = document.querySelector("#orderSound");
+const orderFilters = document.querySelector("#orderFilters");
 
-const ACCESS_HASH = "1776dc47634a98b57669c04590e086cb07b44155ba3e4920933b38d78c200461";
-const ACCESS_MASK = [43, 10, 7, 28, 15, 3, 15, 92, 94, 92, 88, 46];
-const SESSION_KEY = "thefox.admin.unlocked";
-const gateForm = document.querySelector("#gateForm");
-const gateMessage = document.querySelector("#gateMessage");
-let selectedOrderDate = new Date().toISOString().slice(0, 10);
-
-async function digestCode(value) {
-  if (!crypto.subtle) return "";
-  const bytes = new TextEncoder().encode(value);
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+const statuses = { new: "New", accepted: "Accepted", denied: "Declined" };
+const dateKeyFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Tirane", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const timeFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Tirane", hour: "2-digit", minute: "2-digit" });
+const dayFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+function todayKey() {
+  const parts = Object.fromEntries(dateKeyFormat.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-function matchesFallback(value) {
-  return [...value].map((char) => char.charCodeAt(0) ^ 110).every((code, index) => code === ACCESS_MASK[index]) && value.length === ACCESS_MASK.length;
-}
+let selectedDate = todayKey();
+let followToday = true;
+let filter = "all";
+let orders = [];
+let loaded = false;
+let loading = false;
+let open = false;
+let subscription;
+let timer;
+let requestVersion = 0;
+let audio;
+let audioEnabled = false;
+const updating = new Set();
 
-async function canUnlock(value) {
-  const code = String(value).trim();
-  try {
-    return (await digestCode(code)) === ACCESS_HASH || matchesFallback(code);
-  } catch {
-    return matchesFallback(code);
+function renderOrders() {
+  const previousAction = document.activeElement?.closest("[data-order-action]");
+  const previousId = previousAction?.dataset.id;
+  const previousStatus = previousAction?.dataset.orderAction;
+
+  dateInput.value = selectedDate;
+  document.querySelector("#selectedDateTitle").textContent = dayFormat.format(new Date(`${selectedDate}T12:00:00Z`));
+  const accepted = orders.filter((order) => order.status === "accepted");
+  document.querySelector("#statOrders").textContent = loaded ? orders.length : "—";
+  document.querySelector("#statPending").textContent = loaded ? orders.filter((order) => order.status === "new").length : "—";
+  document.querySelector("#statAccepted").textContent = loaded ? accepted.length : "—";
+  document.querySelector("#statRevenue").textContent = loaded ? deliveryMoney(accepted.reduce((sum, order) => sum + order.total, 0)) : "—";
+
+  const visible = orders.filter((order) => filter === "all" || order.status === filter)
+    .sort((first, second) => Number(second.status === "new") - Number(first.status === "new"));
+  if (!visible.length) {
+    const empty = loading && !loaded ? "Loading orders…" : !loaded ? ""
+      : orders.length ? "No orders match this status." : "No orders for this date.";
+    list.innerHTML = empty ? `<p class="delivery-empty">${empty}</p>` : "";
+    if (previousAction) orderFilters.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    return;
   }
-}
 
-function unlockOrders() {
-  document.body.classList.remove("locked");
-  document.querySelector("#adminGate").hidden = true;
-  document.querySelectorAll(".protected-content").forEach((element) => {
-    element.hidden = false;
-  });
-  renderOrders();
+  list.innerHTML = visible.map((order) => {
+    const customer = order.customer;
+    const status = Object.hasOwn(statuses, order.status) ? order.status : "new";
+    const phone = String(customer.phone || "").replace(/[^+\d]/g, "");
+    const id = escapeDeliveryText(order.id);
+    const saving = updating.has(order.id) ? "disabled" : "";
+    return `
+      <article class="admin-card" data-order-id="${id}" tabindex="-1">
+        <header class="admin-card-header">
+          <div>
+            <div class="order-id">#${escapeDeliveryText(deliveryOrderReference(order.id))} · ${timeFormat.format(new Date(order.createdAt))}</div>
+            <h3>${escapeDeliveryText(customer.name || "Guest")}</h3>
+          </div>
+          <span class="status-pill status-${status}">${statuses[status]}</span>
+        </header>
+        <div class="order-contact">
+          <p><i data-lucide="map-pin"></i><span>${escapeDeliveryText(customer.address || "Address unavailable")}</span></p>
+          ${phone ? `<a href="tel:${phone}"><i data-lucide="phone"></i><span>${escapeDeliveryText(customer.phone)}</span></a>`
+            : `<p><i data-lucide="phone"></i><span>${escapeDeliveryText(customer.phone || "Phone unavailable")}</span></p>`}
+          ${customer.notes ? `<p class="order-note"><i data-lucide="sticky-note"></i><span><strong>Order notes</strong><br />${escapeDeliveryText(customer.notes)}</span></p>` : ""}
+        </div>
+        <ul class="admin-order-lines">
+          ${order.items.map((item) => `
+            <li><span><b>${escapeDeliveryText(item.quantity)}×</b> ${escapeDeliveryText(item.name)}</span>
+            <strong>${deliveryMoney(item.price * item.quantity)}</strong></li>`).join("")}
+          <li class="admin-order-total"><span>Total including delivery</span><strong>${deliveryMoney(order.total)}</strong></li>
+        </ul>
+        ${order.status === "new" ? `
+          <footer class="admin-order-actions">
+            <button class="delivery-button secondary decline-button" data-order-action="denied" data-id="${id}" type="button" ${saving}>Decline</button>
+            <button class="delivery-button accept-button" data-order-action="accepted" data-id="${id}" type="button" ${saving}>
+              <i data-lucide="check"></i>Accept order
+            </button>
+          </footer>` : ""}
+      </article>`;
+  }).join("");
+
+  if (previousAction) {
+    const card = [...list.children].find((entry) => entry.dataset.orderId === previousId);
+    (card?.querySelector(`[data-order-action="${previousStatus}"]:not(:disabled)`) ?? card ??
+      orderFilters.querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+  }
   window.lucide?.createIcons();
 }
 
-function readStore(key, fallback) {
+async function loadOrders() {
+  if (!open) return;
+  if (followToday && selectedDate !== todayKey()) {
+    selectedDate = todayKey();
+    loaded = false;
+    orders = [];
+  }
+  const version = ++requestVersion;
+  loading = true;
+  refresh.disabled = true;
+  if (!loaded) renderOrders();
   try {
-    const stored = localStorage.getItem(key);
-    if (stored !== null) {
-      return JSON.parse(stored);
+    const latest = await window.thefoxCloud.getOrders(selectedDate);
+    if (version !== requestVersion) return;
+    orders = latest;
+    loaded = true;
+    if (feedback.dataset.loadError) feedback.textContent = "";
+    delete feedback.dataset.loadError;
+  } catch {
+    if (version !== requestVersion) return;
+    feedback.textContent = loaded ? "Refresh failed. Showing the last loaded orders." : "Orders could not be loaded. Try refreshing.";
+    feedback.dataset.loadError = "true";
+  } finally {
+    if (version === requestVersion) {
+      loading = false;
+      refresh.disabled = false;
+      renderOrders();
     }
-  } catch {
-    // Ignore localStorage failures.
   }
+}
 
+function chooseDate(date, isToday = false) {
+  followToday = isToday;
+  if (date !== selectedDate) {
+    selectedDate = date;
+    orders = [];
+    loaded = false;
+    feedback.textContent = "";
+  }
+  loadOrders();
+}
+
+list.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-order-action]");
+  if (!button || updating.has(button.dataset.id)) return;
+  const { id, orderAction } = button.dataset;
+  updating.add(id);
+  feedback.textContent = "";
+  delete feedback.dataset.loadError;
+  renderOrders();
   try {
-    const cookieKey = encodeURIComponent(key);
-    const cookie = document.cookie.split("; ").find((entry) => entry.startsWith(`${cookieKey}=`));
-    if (cookie) {
-      const raw = decodeURIComponent(cookie.split("=").slice(1).join("="));
-      return JSON.parse(raw);
+    const updated = await window.thefoxCloud.updateOrderStatus(id, orderAction);
+    if (!open) return;
+    if (!updated) feedback.textContent = "This order was already handled. The queue has been refreshed.";
+    await loadOrders();
+  } catch {
+    if (open) feedback.textContent = "Could not update the order. Refresh and try again.";
+  } finally {
+    updating.delete(id);
+    if (open) renderOrders();
+  }
+});
+
+orderFilters.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-status]");
+  if (!button) return;
+  filter = button.dataset.status;
+  orderFilters.querySelectorAll("button").forEach((entry) => entry.setAttribute("aria-pressed", entry === button));
+  renderOrders();
+});
+dateInput.addEventListener("change", () => {
+  if (dateInput.value) chooseDate(dateInput.value);
+});
+document.querySelector("#todayOrders").addEventListener("click", () => chooseDate(todayKey(), true));
+refresh.addEventListener("click", loadOrders);
+
+sound.addEventListener("click", async () => {
+  if (!audioEnabled) {
+    try {
+      audio ??= new (window.AudioContext || window.webkitAudioContext)();
+      await audio.resume();
+    } catch {
+      feedback.textContent = "Sound alerts are unavailable in this browser.";
+      return;
     }
-  } catch {
-    // Ignore cookie parse errors.
   }
-
-  try {
-    const payload = window.name ? JSON.parse(window.name) : {};
-    if (payload && Object.prototype.hasOwnProperty.call(payload, key)) {
-      return payload[key];
-    }
-  } catch {
-    // Ignore window.name parse errors.
-  }
-
-  return fallback;
-}
-
-function writeStore(key, value) {
-  const serialized = JSON.stringify(value);
-
-  try {
-    localStorage.setItem(key, serialized);
-  } catch {
-    // Ignore write errors.
-  }
-
-  try {
-    document.cookie = `${encodeURIComponent(key)}=${encodeURIComponent(serialized)}; path=/; SameSite=Lax`;
-  } catch {
-    // Ignore cookie issues.
-  }
-
-  try {
-    const payload = window.name ? JSON.parse(window.name) : {};
-    payload[key] = value;
-    window.name = JSON.stringify(payload);
-  } catch {
-    // Ignore window.name issues.
-  }
-}
-
-function formatPrice(value) {
-  return `${Number(value || 0).toLocaleString("en-US")} ALL`;
-}
-
-function formatDate(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Just now";
-  return date.toLocaleString("en-GB");
-}
-
-let orderAudioContext = null;
-
-function prepareOrderSound() {
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContextClass) return;
-  if (!orderAudioContext) orderAudioContext = new AudioContextClass();
-  if (orderAudioContext.state === "suspended") orderAudioContext.resume();
-}
+  audioEnabled = !audioEnabled;
+  sound.setAttribute("aria-pressed", audioEnabled);
+  sound.querySelector("span").textContent = audioEnabled ? "Sound on" : "Sound off";
+});
 
 function playOrderSound() {
-  prepareOrderSound();
-  if (!orderAudioContext) return;
-
-  const now = orderAudioContext.currentTime;
-  [880, 1320].forEach((frequency, index) => {
-    const oscillator = orderAudioContext.createOscillator();
-    const gain = orderAudioContext.createGain();
-    const start = now + index * 0.12;
-
-    oscillator.type = "sine";
+  if (!audioEnabled || audio?.state !== "running") return;
+  for (const [index, frequency] of [740, 980].entries()) {
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    const start = audio.currentTime + index * 0.13;
     oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.10, start + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
-
+    gain.gain.setValueAtTime(0.11, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
     oscillator.connect(gain);
-    gain.connect(orderAudioContext.destination);
+    gain.connect(audio.destination);
     oscillator.start(start);
-    oscillator.stop(start + 0.23);
-  });
+    oscillator.stop(start + 0.17);
+  }
 }
 
-async function updateOrderStatus(orderId, nextStatus) {
-  const orders = readStore(STORAGE_KEYS.orders, []);
-  const updated = orders.map((order) => (order.id === orderId ? { ...order, status: nextStatus } : order));
-  writeStore(STORAGE_KEYS.orders, updated);
-
-  if (window.thefoxCloud) {
-    try {
-      await window.thefoxCloud.updateOrderStatus(orderId, nextStatus);
-    } catch (error) {
-      console.error("Could not update Supabase order status.", error);
-    }
-  }
-
-  await renderOrders();
-}
-
-async function renderOrders() {
-  const list = document.querySelector("#ordersList");
-  if (!list) return;
-
-  let orders = readStore(STORAGE_KEYS.orders, []);
-  if (window.thefoxCloud) {
-    try {
-      orders = await window.thefoxCloud.getOrders();
-      writeStore(STORAGE_KEYS.orders, orders);
-    } catch (error) {
-      console.error("Could not load Supabase orders.", error);
-    }
-  }
-
-  const datedOrders = orders.filter((order) => getLocalDateKey(order.createdAt) === selectedOrderDate);
-
-  const dateKeys = [...new Set(orders.map((order) => getLocalDateKey(order.createdAt)).filter(Boolean))]
-    .sort((a, b) => b.localeCompare(a));
-
-  const tabs = document.querySelector("#orderDateTabs");
-  if (tabs) {
-    const visibleDates = [...new Set([new Date().toISOString().slice(0, 10), ...dateKeys])].sort((a, b) => b.localeCompare(a));
-    tabs.innerHTML = visibleDates
-      .map((dateKey) => {
-        const count = orders.filter((order) => getLocalDateKey(order.createdAt) === dateKey).length;
-        return `<button type="button" class="date-tab ${dateKey === selectedOrderDate ? "active" : ""}" data-order-date="${dateKey}">
-          <strong>${formatDateLabel(dateKey)}</strong>
-          <span>${count} order${count === 1 ? "" : "s"}</span>
-        </button>`;
-      })
-      .join("");
-
-    tabs.querySelectorAll("[data-order-date]").forEach((button) => {
-      button.addEventListener("click", () => {
-        selectedOrderDate = button.dataset.orderDate;
-        renderOrders();
-      });
+connectStaffDashboard({
+  onOpen() {
+    open = true;
+    loadOrders();
+    subscription = window.thefoxCloud.subscribe("orders", (payload) => {
+      loadOrders();
+      if (payload.eventType === "INSERT") playOrderSound();
+    }, (status) => {
+      if (!open) return;
+      livePill.textContent = status === "SUBSCRIBED" ? "Live updates" : "Periodic refresh";
+      livePill.classList.toggle("is-live", status === "SUBSCRIBED");
+      if (status === "SUBSCRIBED") loadOrders();
     });
-  }
-
-  const accepted = datedOrders.filter((order) => order.status === "accepted").length;
-  const denied = datedOrders.filter((order) => order.status === "denied").length;
-  const revenue = datedOrders
-    .filter((order) => order.status !== "denied")
-    .reduce((sum, order) => sum + Number(order.total || 0), 0);
-
-  document.querySelector("#statOrders").textContent = datedOrders.length;
-  document.querySelector("#statAccepted").textContent = accepted;
-  document.querySelector("#statDenied").textContent = denied;
-  document.querySelector("#statRevenue").textContent = formatPrice(revenue);
-
-  const title = document.querySelector("#selectedDateTitle");
-  if (title) title.textContent = formatDateLabel(selectedOrderDate);
-  const dateInput = document.querySelector("#ordersDate");
-  if (dateInput) dateInput.value = selectedOrderDate;
-
-  orders = datedOrders;
-
-  if (!orders.length) {
-    list.innerHTML = '<div class="empty-state-panel">No delivery orders yet.</div>';
-    return;
-  }
-
-  list.innerHTML = orders
-    .map(
-      (order) => `
-        <article class="admin-order-item">
-          <div class="admin-order-header">
-            <div>
-              <span class="status-pill status-${order.status || "new"}">${order.status || "new"}</span>
-              <h3>${order.customer?.name || "Guest"}</h3>
-            </div>
-            <strong>${formatPrice(order.total || 0)}</strong>
-          </div>
-
-          <div class="admin-order-meta">
-            <span>${order.customer?.phone || "No phone"}</span>
-            <span>${formatDate(order.createdAt)}</span>
-          </div>
-
-          <p class="order-address"><strong>Address:</strong> ${order.customer?.address || "Not provided"}</p>
-          <p class="order-notes"><strong>Notes:</strong> ${order.customer?.notes || "No notes"}</p>
-
-          <ul class="order-items">
-            ${(order.items || [])
-              .map((item) => `<li>${item.name} × ${item.quantity} — ${formatPrice(item.price * item.quantity)}</li>`)
-              .join("")}
-          </ul>
-
-          <div class="order-actions">
-            <button class="accept-order" type="button" data-order-action="accept" data-order-id="${order.id}">Accept</button>
-            <button class="deny-order" type="button" data-order-action="deny" data-order-id="${order.id}">Deny</button>
-          </div>
-        </article>
-      `,
-    )
-    .join("");
-
-  list.querySelectorAll("[data-order-action]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const orderId = button.dataset.orderId;
-      const action = button.dataset.orderAction;
-      updateOrderStatus(orderId, action === "accept" ? "accepted" : "denied");
-    });
-  });
-}
-
-function watchForOrders() {
-  window.addEventListener("storage", (event) => {
-    if (event.key === STORAGE_KEYS.orders) {
-      renderOrders();
-    }
-  });
-
-  if (window.thefoxCloud) {
-    window.thefoxCloud.subscribe("orders", (payload) => {
-      renderOrders();
-      if (payload?.eventType === "INSERT") playOrderSound();
-    });
-  }
-}
-
-gateForm?.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  prepareOrderSound();
-  const code = new FormData(gateForm).get("code");
-  if (await canUnlock(code)) {
-    sessionStorage.setItem(SESSION_KEY, "1");
-    gateForm.reset();
-    unlockOrders();
-    return;
-  }
-  gateMessage.textContent = "Incorrect code.";
+    timer = setInterval(() => {
+      if (!document.hidden && !loading) loadOrders();
+    }, 30000);
+  },
+  onClose() {
+    open = false;
+    ++requestVersion;
+    clearInterval(timer);
+    if (subscription) window.thefoxSupabase.removeChannel(subscription);
+    audioEnabled = false;
+    sound.setAttribute("aria-pressed", "false");
+    sound.querySelector("span").textContent = "Sound off";
+    livePill.textContent = "Connecting";
+    livePill.classList.remove("is-live");
+    feedback.textContent = "";
+    loading = false;
+    loaded = false;
+    orders = [];
+    updating.clear();
+    list.replaceChildren();
+  },
 });
-
-function bindOrderControls() {
-  document.querySelector("#refreshOrders")?.addEventListener("click", async () => {
-    const refreshButton = document.querySelector("#refreshOrders");
-    refreshButton?.classList.add("spinning");
-    await renderOrders();
-    setTimeout(() => refreshButton?.classList.remove("spinning"), 350);
-  });
-
-  document.querySelector("#todayOrders")?.addEventListener("click", () => {
-    selectedOrderDate = new Date().toISOString().slice(0, 10);
-    renderOrders();
-  });
-
-  document.querySelector("#ordersDate")?.addEventListener("change", (event) => {
-    if (!event.target.value) return;
-    selectedOrderDate = event.target.value;
-    renderOrders();
-  });
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  bindOrderControls();
-
-  if (sessionStorage.getItem(SESSION_KEY) === "1") {
-    prepareOrderSound();
-    unlockOrders();
-    watchForOrders();
-    return;
-  }
-
-  window.lucide?.createIcons();
-  renderOrders();
-  watchForOrders();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) loadOrders();
 });
-
-function getLocalDateKey(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function formatDateLabel(dateKey) {
-  const date = new Date(`${dateKey}T12:00:00`);
-  if (Number.isNaN(date.getTime())) return dateKey;
-  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-}
+window.lucide?.createIcons();

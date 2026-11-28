@@ -1,3 +1,5 @@
+begin;
+
 create table if not exists public.menu_items (
   id text primary key,
   category text not null,
@@ -60,20 +62,156 @@ drop policy if exists "Public can create event inquiries" on public.event_inquir
 drop policy if exists "Public can read event inquiries" on public.event_inquiries;
 drop policy if exists "Public can update event inquiries" on public.event_inquiries;
 
+-- Create staff accounts in Supabase Auth and assign their app_metadata:
+-- update auth.users set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
+--   || '{"thefox_staff": true}'::jsonb where id = '<staff user UUID>';
+create or replace function public.is_thefox_staff()
+returns boolean
+language sql stable
+set search_path = ''
+as $$
+  select coalesce((auth.jwt()->'app_metadata'->'thefox_staff') = 'true'::jsonb, false)
+$$;
+
+revoke all on function public.is_thefox_staff() from public, anon;
+grant execute on function public.is_thefox_staff() to authenticated;
+
+grant select on public.menu_items to anon, authenticated;
+revoke insert, update, delete, truncate on public.menu_items from public, anon;
+grant insert, update, delete on public.menu_items to authenticated;
+
 create policy "Public can read menu" on public.menu_items
-  for select to anon using (true);
+  for select to anon, authenticated using (true);
 
-create policy "Public admin menu writes" on public.menu_items
-  for all to anon using (true) with check (true);
+drop policy if exists "Staff can manage menu" on public.menu_items;
+create policy "Staff can manage menu" on public.menu_items
+  for all to authenticated using ((select public.is_thefox_staff())) with check ((select public.is_thefox_staff()));
 
-create policy "Public can create orders" on public.orders
-  for insert to anon with check (true);
+revoke all on public.orders from public, anon, authenticated;
+grant select, update (status) on public.orders to authenticated;
 
-create policy "Public can read orders" on public.orders
-  for select to anon using (true);
+drop policy if exists "Staff can read orders" on public.orders;
+create policy "Staff can read orders" on public.orders
+  for select to authenticated using ((select public.is_thefox_staff()));
 
-create policy "Public can update orders" on public.orders
-  for update to anon using (true) with check (true);
+drop policy if exists "Staff can decide new orders" on public.orders;
+create policy "Staff can decide new orders" on public.orders
+  for update to authenticated
+  using ((select public.is_thefox_staff()) and status = 'new')
+  with check ((select public.is_thefox_staff()) and status in ('accepted', 'denied'));
+
+create index if not exists orders_created_at_idx on public.orders (created_at desc);
+
+create or replace function public.delivery_orders_for_day(order_day date)
+returns setof public.orders
+language sql stable
+set search_path = ''
+as $$
+  select *
+  from public.orders
+  where created_at >= (order_day::timestamp at time zone 'Europe/Tirane')
+    and created_at < ((order_day + 1)::timestamp at time zone 'Europe/Tirane')
+$$;
+
+revoke all on function public.delivery_orders_for_day(date) from public, anon;
+grant execute on function public.delivery_orders_for_day(date) to authenticated;
+
+create or replace function public.place_delivery_order(
+  order_id uuid, requested_items jsonb, expected_total numeric,
+  full_name text, phone text, delivery_address text, notes text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  priced_items jsonb;
+  priced_total numeric;
+  saved_total numeric;
+  item_count integer;
+  valid_items boolean;
+begin
+  full_name := btrim(full_name);
+  phone := btrim(phone);
+  delivery_address := btrim(delivery_address);
+  notes := btrim(coalesce(notes, ''));
+  if order_id is null or expected_total is null
+    or coalesce(char_length(full_name), 0) not between 1 and 100
+    or coalesce(char_length(delivery_address), 0) not between 1 and 300
+    or coalesce(char_length(phone), 0) > 40
+    or coalesce(phone, '') !~ '^[+0-9() .-]+$'
+    or char_length(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g')) < 7
+    or char_length(notes) > 500 then
+    raise exception 'invalid_delivery_details';
+  end if;
+
+  -- A retry after an interrupted connection returns the existing order receipt.
+  select total into saved_total from public.orders
+    where id = order_id::text and customer_phone = phone and abs(total - expected_total) <= 0.000001;
+  if found then
+    return jsonb_build_object('id', order_id, 'total', saved_total);
+  end if;
+
+  if jsonb_typeof(requested_items) is distinct from 'array' then
+    raise exception 'invalid_delivery_items';
+  end if;
+  if jsonb_array_length(requested_items) not between 1 and 100 then
+    raise exception 'invalid_delivery_items';
+  end if;
+
+  with requested as (
+    select * from jsonb_to_recordset(requested_items) as item(id text, quantity integer, price numeric)
+  )
+  select jsonb_agg(jsonb_build_object(
+      'id', menu.id, 'name', menu.name, 'price', menu.price, 'quantity', requested.quantity
+    ) order by menu.position, menu.id),
+    sum(menu.price * requested.quantity) + 50,
+    count(distinct requested.id),
+    bool_and(coalesce(requested.quantity between 1 and 99 and requested.price = menu.price and menu.price >= 0, false))
+  into priced_items, priced_total, item_count, valid_items
+  from requested
+  left join public.menu_items as menu on menu.id = requested.id;
+
+  if not coalesce(valid_items, false) or item_count <> jsonb_array_length(requested_items)
+    or abs(priced_total - expected_total) > 0.000001 then
+    raise exception 'menu_changed';
+  end if;
+
+  insert into public.orders (id, items, total, customer_name, customer_phone, customer_address, customer_notes)
+    values (order_id::text, priced_items, priced_total, full_name, phone, delivery_address, notes)
+    on conflict (id) do nothing returning total into saved_total;
+
+  if not found then
+    select total into saved_total from public.orders
+      where id = order_id::text and customer_phone = phone and total = priced_total;
+    if not found then raise exception 'invalid_order_reference'; end if;
+  end if;
+
+  return jsonb_build_object('id', order_id, 'total', saved_total);
+end
+$$;
+
+revoke all on function public.place_delivery_order(uuid, jsonb, numeric, text, text, text, text) from public;
+grant execute on function public.place_delivery_order(uuid, jsonb, numeric, text, text, text, text) to anon, authenticated;
+
+create or replace function public.replace_delivery_menu(menu jsonb)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if not public.is_thefox_staff() then raise exception 'staff_access_required'; end if;
+  lock table public.menu_items in share row exclusive mode;
+  delete from public.menu_items;
+  insert into public.menu_items (id, category, name, description, price, featured, position)
+    select item.id, item.category, item.name, item.description, item.price, item.featured, item.position
+    from jsonb_to_recordset(menu) as item(id text, category text, name text, description text, price numeric, featured boolean, position integer);
+end
+$$;
+
+revoke all on function public.replace_delivery_menu(jsonb) from public, anon;
+grant execute on function public.replace_delivery_menu(jsonb) to authenticated;
 
 create policy "Public can create reservations" on public.reservations
   for insert to anon with check (true);
@@ -88,6 +226,28 @@ create policy "Public can read event inquiries" on public.event_inquiries
   for select to anon using (true);
 create policy "Public can update event inquiries" on public.event_inquiries
   for update to anon using (true) with check (true);
+
+-- Staff use the same session across the delivery dashboard and the booking dashboard.
+grant select, update on public.reservations to authenticated;
+grant select on public.event_inquiries to authenticated;
+drop policy if exists "Staff can read reservations" on public.reservations;
+drop policy if exists "Staff can update reservations" on public.reservations;
+drop policy if exists "Staff can read event inquiries" on public.event_inquiries;
+create policy "Staff can read reservations" on public.reservations
+  for select to authenticated using ((select public.is_thefox_staff()));
+create policy "Staff can update reservations" on public.reservations
+  for update to authenticated using ((select public.is_thefox_staff())) with check ((select public.is_thefox_staff()));
+create policy "Staff can read event inquiries" on public.event_inquiries
+  for select to authenticated using ((select public.is_thefox_staff()));
+
+-- Staff can also submit public forms while signed in on the storefront.
+grant insert on public.reservations, public.event_inquiries to authenticated;
+drop policy if exists "Staff can create reservations" on public.reservations;
+drop policy if exists "Staff can create event inquiries" on public.event_inquiries;
+create policy "Staff can create reservations" on public.reservations
+  for insert to authenticated with check ((select public.is_thefox_staff()));
+create policy "Staff can create event inquiries" on public.event_inquiries
+  for insert to authenticated with check ((select public.is_thefox_staff()));
 
 do $$
 begin
@@ -125,3 +285,5 @@ begin
     alter publication supabase_realtime add table public.event_inquiries;
   end if;
 end $$;
+
+commit;

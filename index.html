@@ -14,19 +14,20 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
     <script src="supabase-config.js" defer></script>
     <script src="i18n.js" defer></script>
+    <script src="delivery-common.js" defer></script>
     <script src="app.js" defer></script>
   </head>
-  <body>
+  <body class="home-body">
     <header class="site-header">
-      <a class="brand" href="#top" aria-label="The Fox home">
+      <a class="brand" href="#top" aria-label="The Fox home" data-i18n-aria="homeLink">
         <span class="brand-mark"><img src="assets/thefox-logo.svg" alt="" /></span>
         <span>The Fox</span>
       </a>
-      <button class="mobile-menu-toggle" type="button" aria-expanded="false" aria-controls="primaryNav" aria-label="Open menu">
-        <span>Menu</span>
+      <button class="mobile-menu-toggle" type="button" aria-expanded="false" aria-controls="primaryNav">
+        <span data-i18n="menu">Menu</span>
         <i data-lucide="chevron-down"></i>
       </button>
-      <nav class="nav-links" id="primaryNav" aria-label="Primary navigation">
+      <nav class="nav-links" id="primaryNav" aria-label="Primary navigation" data-i18n-aria="primaryNav">
         <a href="#about" data-i18n="about">About</a>
         <a href="#menu" data-i18n="menu">Menu</a>
         <a href="#events" data-i18n="events">Events</a>
@@ -35,7 +36,7 @@
         <a href="#contact" data-i18n="contact">Contact</a>
         <a class="mobile-book-link" href="#reservations" data-i18n="book">Book</a>
       </nav>
-      <div class="language-switch" aria-label="Choose language">
+      <div class="language-switch" aria-label="Choose language" data-i18n-aria="chooseLanguage">
         <button type="button" data-lang="sq" aria-label="Shqip">🇦🇱</button>
         <button type="button" data-lang="en" aria-label="English">🇬🇧</button>
       </div>
@@ -78,67 +79,67 @@
         </div>
       </section>
 
-      <section class="signature-strip" aria-label="The Fox specialties">
+      <section class="signature-strip" aria-label="The Fox specialties" data-i18n-aria="specialties">
         <article>
           <img src="assets/icon-brunch.png" alt="" />
-          <span>Brunch</span>
+          <span data-i18n="brunch">Brunch</span>
         </article>
         <article>
           <img src="assets/icon-cocktail.png" alt="" />
-          <span>Cocktails</span>
+          <span data-i18n="cocktails">Cocktails</span>
         </article>
         <article>
           <img src="assets/icon-coffee.png" alt="" />
-          <span>Coffee</span>
+          <span data-i18n="coffee">Coffee</span>
         </article>
         <article>
           <img src="assets/icon-reservations.png" alt="" />
-          <span>Reservations</span>
+          <span data-i18n="reservationsTitle">Reservations</span>
         </article>
       </section>
 
       <section class="menu-section band" id="menu">
         <div class="section-heading">
-          <p class="eyebrow">Menu</p>
-          <h2>A Selection from The Fox</h2>
+          <p class="eyebrow" data-i18n="menu">Menu</p>
+          <h2 data-i18n="selection">A Selection from The Fox</h2>
         </div>
-        <div class="menu-toolbar" id="menuFilters" aria-label="Menu categories"></div>
+        <div class="menu-toolbar" id="menuFilters" aria-label="Menu categories" data-i18n-aria="menuCategories"></div>
         <div class="menu-grid" id="menuGrid" aria-live="polite"></div>
       </section>
 
       <section class="events band split" id="events">
         <div class="image-panel">
-          <img src="assets/thefox-hero.png" alt="The Fox lounge bar with brunch and cocktails" />
+          <img src="assets/thefox-hero.png" alt="The Fox lounge bar with brunch and cocktails" data-i18n-alt="loungePhoto" />
         </div>
         <div class="form-panel">
-          <p class="eyebrow">Group Dining</p>
-          <h2>Private tables, birthdays, and social nights.</h2>
+          <p class="eyebrow" data-i18n="groupDining">Group Dining</p>
+          <h2 data-i18n="privateTitle">Private tables, birthdays, and social nights.</h2>
           <form class="stacked-form" id="eventForm">
             <div class="form-row">
               <label>
-                Name
+                <span data-i18n="name">Name</span>
                 <input name="name" required autocomplete="name" />
               </label>
               <label>
-                Phone
+                <span data-i18n="phone">Phone</span>
                 <input name="phone" required autocomplete="tel" />
               </label>
             </div>
             <label>
-              Email
+              <span data-i18n="email">Email</span>
               <input name="email" type="email" required autocomplete="email" />
             </label>
             <div class="form-row">
               <label>
-                Date
+                <span data-i18n="date">Date</span>
                 <input name="date" type="date" required />
               </label>
               <label>
-                Guests
+                <span data-i18n="guests">Guests</span>
                 <input name="guests" type="number" min="2" max="120" required />
               </label>
             </div>
-            <button class="solid-button" type="submit">Submit Inquiry</button>
+            <button class="solid-button" type="submit" data-i18n="submitInquiry">Submit Inquiry</button>
             <p class="form-message" id="eventMessage" role="status"></p>
           </form>
         </div>
@@ -146,59 +147,59 @@
 
       <section class="reservations band split reverse" id="reservations">
         <div class="form-panel">
-          <p class="eyebrow">Reservations</p>
-          <h2>Book Your Table Today</h2>
+          <p class="eyebrow" data-i18n="reservationsTitle">Reservations</p>
+          <h2 data-i18n="bookToday">Book Your Table Today</h2>
           <form class="stacked-form" id="reservationForm">
             <div class="form-row">
               <label>
-                Full Name
+                <span data-i18n="fullName">Full Name</span>
                 <input name="name" required autocomplete="name" />
               </label>
               <label>
-                Email
+                <span data-i18n="email">Email</span>
                 <input name="email" type="email" required autocomplete="email" />
               </label>
             </div>
             <label>
-              Phone Number
+              <span data-i18n="phoneNumber">Phone Number</span>
               <input name="phone" autocomplete="tel" />
             </label>
             <div class="form-row three">
               <label>
-                Date
+                <span data-i18n="date">Date</span>
                 <input name="date" type="date" required />
               </label>
               <label>
-                Time
+                <span data-i18n="time">Time</span>
                 <input name="time" type="time" required />
               </label>
               <label>
-                Guests
+                <span data-i18n="guests">Guests</span>
                 <select name="guests" required>
-                  <option value="2">2 guests</option>
-                  <option value="3">3 guests</option>
-                  <option value="4">4 guests</option>
-                  <option value="5">5 guests</option>
-                  <option value="6">6 guests</option>
-                  <option value="8">8 guests</option>
-                  <option value="10">10 guests</option>
+                  <option value="2" data-i18n="guestCount" data-count="2">2 guests</option>
+                  <option value="3" data-i18n="guestCount" data-count="3">3 guests</option>
+                  <option value="4" data-i18n="guestCount" data-count="4">4 guests</option>
+                  <option value="5" data-i18n="guestCount" data-count="5">5 guests</option>
+                  <option value="6" data-i18n="guestCount" data-count="6">6 guests</option>
+                  <option value="8" data-i18n="guestCount" data-count="8">8 guests</option>
+                  <option value="10" data-i18n="guestCount" data-count="10">10 guests</option>
                 </select>
               </label>
             </div>
-            <button class="solid-button" type="submit">Find a Table</button>
+            <button class="solid-button" type="submit" data-i18n="findTable">Find a Table</button>
             <p class="form-message" id="reservationMessage" role="status"></p>
           </form>
         </div>
         <div class="hours-panel">
-          <h3>Opening Hours</h3>
+          <h3 data-i18n="openingHours">Opening Hours</h3>
           <dl>
-            <div><dt>Monday</dt><dd>08:00 AM - 01:00 AM</dd></div>
-            <div><dt>Tuesday</dt><dd>08:00 AM - 01:00 AM</dd></div>
-            <div><dt>Wednesday</dt><dd>08:00 AM - 01:00 AM</dd></div>
-            <div><dt>Thursday</dt><dd>08:00 AM - 01:00 AM</dd></div>
-            <div><dt>Friday</dt><dd>08:00 AM - 01:00 AM</dd></div>
-            <div><dt>Saturday</dt><dd>08:00 AM - 01:00 AM</dd></div>
-            <div><dt>Sunday</dt><dd>08:00 AM - 01:00 AM</dd></div>
+            <div><dt data-i18n="monday">Monday</dt><dd data-i18n="dailyHours">08:00 AM - 01:00 AM</dd></div>
+            <div><dt data-i18n="tuesday">Tuesday</dt><dd data-i18n="dailyHours">08:00 AM - 01:00 AM</dd></div>
+            <div><dt data-i18n="wednesday">Wednesday</dt><dd data-i18n="dailyHours">08:00 AM - 01:00 AM</dd></div>
+            <div><dt data-i18n="thursday">Thursday</dt><dd data-i18n="dailyHours">08:00 AM - 01:00 AM</dd></div>
+            <div><dt data-i18n="friday">Friday</dt><dd data-i18n="dailyHours">08:00 AM - 01:00 AM</dd></div>
+            <div><dt data-i18n="saturday">Saturday</dt><dd data-i18n="dailyHours">08:00 AM - 01:00 AM</dd></div>
+            <div><dt data-i18n="sunday">Sunday</dt><dd data-i18n="dailyHours">08:00 AM - 01:00 AM</dd></div>
           </dl>
         </div>
       </section>
@@ -213,7 +214,7 @@
         <p>The Fox - Restobar</p>
       </div>
       <address>
-        Shetitorja Indrit Cara, Kavaje<br />
+        <span data-i18n="streetAddress">Shetitorja Indrit Cara, Kavaje</span><br />
         <a href="tel:+355675633055">+355 67 563 3055</a><br />
         <a href="mailto:reservation@thefox.al">reservation@thefox.al</a>
       </address>

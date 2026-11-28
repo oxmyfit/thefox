@@ -86,10 +86,8 @@ async function getMenu() {
   if (window.thefoxCloud) {
     try {
       const cloudMenu = await window.thefoxCloud.getMenu();
-      if (cloudMenu.length) {
-        writeStore(STORAGE_KEYS.menu, cloudMenu);
-        return cloudMenu;
-      }
+      writeStore(STORAGE_KEYS.menu, cloudMenu);
+      return cloudMenu;
     } catch (error) {
       console.warn("Could not load menu from Supabase; using local fallback.", error);
     }
@@ -119,7 +117,10 @@ async function renderMenu() {
   function paint() {
     const categories = ["All", ...new Set(menu.map((item) => item.category))];
     filters.innerHTML = categories
-      .map((category) => `<button class="filter-button ${category === activeCategory ? "active" : ""}" type="button" data-category="${category}">${category}</button>`)
+      .map((category) => {
+        const label = category === "All" ? theFoxText("all") : theFoxMenuCategory(category);
+        return `<button class="filter-button ${category === activeCategory ? "active" : ""}" type="button" data-category="${escapeDeliveryText(category)}">${escapeDeliveryText(label)}</button>`;
+      })
       .join("");
 
     const visible = activeCategory === "All" ? menu : menu.filter((item) => item.category === activeCategory);
@@ -129,9 +130,9 @@ async function renderMenu() {
           (item) => `
           <article class="menu-card">
             <div>
-              ${item.featured ? '<span class="badge">Featured</span>' : ""}
-              <h3>${item.name}</h3>
-              <p>${item.description}</p>
+              ${item.featured ? `<span class="badge">${theFoxText("featured")}</span>` : ""}
+              <h3>${escapeDeliveryText(item.name)}</h3>
+              <p>${escapeDeliveryText(item.description)}</p>
             </div>
             <span class="price">${Number(item.price).toLocaleString("en-US")} ALL</span>
           </article>
@@ -165,14 +166,16 @@ async function renderMenu() {
     syncMenu();
   });
 
+  document.addEventListener("thefox:language", paint);
+  window.thefoxCloud?.subscribe("menu_items", syncMenu);
   paint();
 }
 
-function subscribeToMenuUpdates() {
-  if (!window.thefoxCloud) return;
-  window.thefoxCloud.subscribe("menu_items", () => {
-    renderMenu();
-  });
+function setFormCopy(element, key, detail) {
+  element.dataset.i18n = key;
+  if (detail === undefined) delete element.dataset.detail;
+  else element.dataset.detail = detail;
+  applyTheFoxText(element);
 }
 
 function wireForms() {
@@ -186,7 +189,8 @@ function wireForms() {
     const submitButton = reservationForm.querySelector("button[type='submit']");
 
     submitButton.disabled = true;
-    submitButton.textContent = "Sending reservation...";
+    setFormCopy(submitButton, "sendingReservation");
+    delete message.dataset.i18n;
     message.textContent = "";
 
     try {
@@ -206,14 +210,14 @@ function wireForms() {
 
       createRequest(reservationForm, STORAGE_KEYS.reservations);
       reservationForm.reset();
-      message.textContent = "Reservation request received.";
+      setFormCopy(message, "reservationReceived");
     } catch (error) {
       console.error("Supabase reservation submission failed.", error);
       createRequest(reservationForm, STORAGE_KEYS.reservations);
-      message.textContent = `Cloud reservation failed: ${error.message || "Please run the Supabase SQL setup and try again."}`;
+      setFormCopy(message, "reservationFailed", error.message || "Please run the Supabase SQL setup and try again.");
     } finally {
       submitButton.disabled = false;
-      submitButton.textContent = "Find a Table";
+      setFormCopy(submitButton, "findTable");
     }
   });
 
@@ -236,13 +240,13 @@ function wireForms() {
         });
       } catch (error) {
         console.error("Supabase event inquiry submission failed.", error);
-        document.querySelector("#eventMessage").textContent = `Cloud inquiry failed: ${error.message || "Please run the Supabase SQL setup and try again."}`;
+        setFormCopy(document.querySelector("#eventMessage"), "eventFailed", error.message || "Please run the Supabase SQL setup and try again.");
         return;
       }
     }
 
     eventForm.reset();
-    document.querySelector("#eventMessage").textContent = "Event inquiry received.";
+    setFormCopy(document.querySelector("#eventMessage"), "eventReceived");
   });
 }
 
@@ -271,11 +275,17 @@ function wireMobileMenu() {
   function setOpen(isOpen) {
     header.classList.toggle("menu-open", isOpen);
     toggle.setAttribute("aria-expanded", String(isOpen));
-    toggle.setAttribute("aria-label", isOpen ? "Close menu" : "Open menu");
   }
 
   toggle.addEventListener("click", () => {
     setOpen(!header.classList.contains("menu-open"));
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && header.classList.contains("menu-open")) {
+      setOpen(false);
+      toggle.focus();
+    }
   });
 
   nav.addEventListener("click", (event) => {
@@ -285,7 +295,6 @@ function wireMobileMenu() {
 
 document.addEventListener("DOMContentLoaded", () => {
   renderMenu();
-  subscribeToMenuUpdates();
   wireForms();
   wireHero();
   wireMobileMenu();

@@ -3,12 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
     <title>The Fox Admin</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
     <script src="https://unpkg.com/lucide@latest" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
     <script src="supabase-config.js" defer></script>
+    <script src="delivery-common.js" defer></script>
+    <script src="staff-auth.js" defer></script>
     <script src="admin.js" defer></script>
   </head>
   <body class="admin-body locked">
@@ -18,18 +21,16 @@
           <span class="brand-mark"><img src="assets/thefox-logo.svg" alt="" /></span>
           <span>The Fox</span>
         </a>
-        <p class="eyebrow">Private Access</p>
-        <h1>Enter admin code.</h1>
-        <label>
-          Access Code
-          <input name="code" type="password" autocomplete="off" required />
-        </label>
-        <button class="solid-button" type="submit">Unlock Dashboard</button>
+        <p class="eyebrow">The Fox Staff</p>
+        <h1>Staff sign in</h1>
+        <label>Email<input name="email" type="email" autocomplete="username" required /></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
+        <button class="solid-button" type="submit" disabled>Sign in</button>
         <p class="form-message gate-error" id="gateMessage" role="status"></p>
       </form>
     </section>
 
-    <header class="admin-header protected-content" hidden>
+    <header class="admin-header site-admin-header protected-content" hidden>
       <a class="brand" href="index.html">
         <span class="brand-mark"><img src="assets/thefox-logo.svg" alt="" /></span>
         <span>The Fox</span>
@@ -41,7 +42,8 @@
         <button class="ghost-button icon-button" id="resetMenu" type="button" title="Reset menu" aria-label="Reset menu">
           <i data-lucide="rotate-ccw"></i>
         </button>
-        <a class="solid-button" href="index.html">View Site</a>
+        <button class="ghost-button site-sign-out" id="staffSignOut" type="button">Sign out</button>
+        <a class="solid-button" href="orderadmin.html">Delivery orders</a>
       </div>
     </header>
 
@@ -51,6 +53,7 @@
         <h1>Menu, bookings, and event requests.</h1>
       </section>
 
+      <p class="form-message" id="menuMessage" role="status"></p>
       <section class="admin-layout">
         <form class="editor-panel" id="menuForm">
           <input type="hidden" name="id" />
@@ -80,7 +83,7 @@
             </label>
             <label>
               Price ALL
-              <input name="price" type="number" min="0" step="10" required />
+              <input name="price" type="number" min="0" step="0.01" required />
             </label>
           </div>
           <label class="checkbox-line">

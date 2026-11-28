@@ -3,79 +3,96 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>The Fox Orders Admin</title>
+    <meta name="robots" content="noindex" />
+    <title>Delivery Orders | The Fox Staff</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="delivery.css" />
     <script src="https://unpkg.com/lucide@latest" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
     <script src="supabase-config.js" defer></script>
+    <script src="delivery-common.js" defer></script>
+    <script src="staff-auth.js" defer></script>
     <script src="orderadmin.js" defer></script>
   </head>
-  <body class="admin-body locked">
-    <section class="admin-gate" id="adminGate">
-      <form class="gate-panel" id="gateForm">
+  <body class="delivery-admin-body">
+    <main class="admin-gate" id="adminGate">
+      <form class="gate-panel staff-gate" id="gateForm">
         <a class="brand gate-brand" href="index.html">
-          <span class="brand-mark"><img src="assets/thefox-logo.svg" alt="" /></span>
-          <span>The Fox</span>
+          <span class="brand-mark"><img src="assets/thefox-logo.svg" alt="" /></span><span>The Fox</span>
         </a>
-        <p class="eyebrow">Private Access</p>
-        <h1>Enter admin code.</h1>
-        <label>
-          Access Code
-          <input name="code" type="password" autocomplete="off" required />
-        </label>
-        <button class="solid-button" type="submit">Unlock Orders</button>
+        <div>
+          <p class="eyebrow">The Fox Staff</p>
+          <h1>Delivery sign in</h1>
+        </div>
+        <label>Email<input name="email" type="email" autocomplete="username" required /></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
+        <button class="delivery-button" type="submit" disabled>Sign in</button>
         <p class="form-message gate-error" id="gateMessage" role="status"></p>
       </form>
-    </section>
+    </main>
 
-    <header class="admin-header protected-content" hidden>
-      <a class="brand" href="index.html">
-        <span class="brand-mark"><img src="assets/thefox-logo.svg" alt="" /></span>
-        <span>The Fox</span>
-      </a>
-      <div class="header-actions">
-        <button class="ghost-button icon-button" id="refreshOrders" type="button" title="Refresh orders" aria-label="Refresh orders">
-          <i data-lucide="refresh-cw"></i>
-        </button>
-        <a class="solid-button" href="order.html">View Delivery</a>
+    <header class="delivery-header staff-header protected-content" hidden>
+      <div class="delivery-header-inner">
+        <a class="brand" href="index.html">
+          <img src="assets/thefox-logo.svg" alt="" width="45" height="34" /><span>The Fox</span>
+        </a>
+        <nav class="staff-navigation" aria-label="Staff navigation">
+          <a href="orderadmin.html" aria-current="page">Delivery orders</a>
+          <a href="admin.html">Menu &amp; bookings</a>
+        </nav>
+        <button class="delivery-button secondary staff-sign-out" id="staffSignOut" type="button">Sign out</button>
       </div>
     </header>
 
-    <main class="admin-shell protected-content" hidden>
-      <section class="admin-title">
-        <p class="eyebrow">Live orders</p>
-        <h1>Delivery requests.</h1>
+    <main class="delivery-admin-shell protected-content" hidden>
+      <section class="admin-hero">
+        <h1>Delivery orders</h1>
+        <a href="order.html" class="delivery-button secondary">View storefront <i data-lucide="arrow-up-right"></i></a>
       </section>
 
-      <section class="orders-panel-wrap">
-        <div class="order-admin-panel">
-          <div class="order-dashboard-toolbar">
-            <div>
-              <p class="eyebrow small">Daily overview</p>
-              <h2 id="selectedDateTitle">Today</h2>
-            </div>
-            <div class="date-controls">
-              <button class="ghost-button" id="todayOrders" type="button">Today</button>
-              <input id="ordersDate" type="date" aria-label="Choose order date" />
-            </div>
+      <section class="admin-overview" aria-labelledby="selectedDateTitle">
+        <div class="admin-overview-heading">
+          <div>
+            <p class="admin-field-label">Daily overview · Kavajë time</p>
+            <h2 id="selectedDateTitle"></h2>
           </div>
-
-          <div class="order-date-tabs" id="orderDateTabs" aria-label="Order dates"></div>
-
-          <div class="order-stats">
-            <article><span>Orders</span><strong id="statOrders">0</strong></article>
-            <article><span>Accepted</span><strong id="statAccepted">0</strong></article>
-            <article><span>Denied</span><strong id="statDenied">0</strong></article>
-            <article><span>Revenue</span><strong id="statRevenue">0 ALL</strong></article>
+          <div class="admin-date-controls">
+            <button class="delivery-button secondary" id="todayOrders" type="button">Today</button>
+            <input id="ordersDate" type="date" aria-label="Choose order date" />
           </div>
-
-          <div class="panel-heading">
-            <h2>Incoming orders</h2>
-            <span class="live-pill" id="livePill">Live</span>
-          </div>
-          <div id="ordersList" class="orders-list"></div>
         </div>
+        <dl class="admin-stats">
+          <div><dt>Total orders</dt><dd id="statOrders">—</dd></div>
+          <div class="pending-stat"><dt>Awaiting decision</dt><dd id="statPending">—</dd></div>
+          <div><dt>Accepted</dt><dd id="statAccepted">—</dd></div>
+          <div><dt>Accepted value</dt><dd id="statRevenue">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="admin-queue" aria-labelledby="queueTitle">
+        <div class="admin-queue-heading">
+          <div class="queue-title">
+            <h2 id="queueTitle">Order queue</h2>
+            <span id="livePill" class="connection-pill" role="status">Connecting</span>
+          </div>
+          <div class="admin-queue-tools">
+            <button class="delivery-button secondary" id="orderSound" type="button" aria-pressed="false">
+              <i data-lucide="bell"></i><span>Sound off</span>
+            </button>
+            <button class="delivery-button secondary" id="refreshOrders" type="button">
+              <i data-lucide="refresh-cw"></i><span>Refresh</span>
+            </button>
+          </div>
+        </div>
+        <div class="admin-filters" id="orderFilters" aria-label="Filter by order status">
+          <button type="button" data-status="all" aria-pressed="true">All orders</button>
+          <button type="button" data-status="new" aria-pressed="false">New</button>
+          <button type="button" data-status="accepted" aria-pressed="false">Accepted</button>
+          <button type="button" data-status="denied" aria-pressed="false">Declined</button>
+        </div>
+        <p id="ordersFeedback" class="admin-feedback" role="status"></p>
+        <div id="ordersList" class="orders-list"></div>
       </section>
     </main>
   </body>

@@ -1,378 +1,321 @@
-const STORAGE_KEYS = {
-  menu: "thefox.menu",
-  orders: "thefox.orders",
-  checkout: "thefox.checkout",
-};
+const cartKey = "thefox.checkout";
+const menuGrid = document.querySelector("#menuGrid");
+const filters = document.querySelector("#menuFilters");
+const search = document.querySelector("#menuSearch");
+const retryMenu = document.querySelector("#retryMenu");
+const form = document.querySelector("#orderForm");
+const submitOrder = document.querySelector("#submitOrder");
+const orderMessage = document.querySelector("#orderMessage");
+const receipt = document.querySelector("#orderReceipt");
+const checkout = document.querySelector("#checkout");
+const dialog = document.querySelector("#cartDialog");
+const mobileView = window.matchMedia("(max-width: 980px)");
+const cartItems = document.querySelector("#cartItems");
+const icons = () => window.lucide?.createIcons();
 
-const DELIVERY_FEE = 50;
+let menu = [];
+let menuState = "loadingMenu";
+let activeCategory = null;
+let submitting = false;
+let pendingOrder;
+let orderError = "";
+let lastReceipt;
+let menuVersion = 0;
+let cartOpener;
+let cart = readCart();
 
-function readStore(key, fallback) {
+function readCart() {
   try {
-    const stored = localStorage.getItem(key);
-    if (stored !== null) {
-      return JSON.parse(stored);
-    }
+    const saved = JSON.parse(localStorage.getItem(cartKey));
+    return Array.isArray(saved) ? saved.filter((item) =>
+      typeof item?.id === "string" && typeof item.name === "string" &&
+      Number.isFinite(item.price) && item.price >= 0 &&
+      Number.isInteger(item.quantity) && item.quantity > 0,
+    ).map((item) => ({ ...item, quantity: Math.min(item.quantity, DELIVERY_MAX_QUANTITY) })) : [];
   } catch {
-    // localStorage may be blocked in some browser contexts.
-  }
-
-  try {
-    const cookieKey = encodeURIComponent(key);
-    const cookie = document.cookie.split("; ").find((entry) => entry.startsWith(`${cookieKey}=`));
-    if (cookie) {
-      const raw = decodeURIComponent(cookie.split("=").slice(1).join("="));
-      return JSON.parse(raw);
-    }
-  } catch {
-    // Ignore cookie parse errors.
-  }
-
-  try {
-    const payload = window.name ? JSON.parse(window.name) : {};
-    if (payload && Object.prototype.hasOwnProperty.call(payload, key)) {
-      return payload[key];
-    }
-  } catch {
-    // Ignore window.name parse errors.
-  }
-
-  return fallback;
-}
-
-function writeStore(key, value) {
-  const serialized = JSON.stringify(value);
-
-  try {
-    localStorage.setItem(key, serialized);
-  } catch {
-    // Ignore localStorage failures.
-  }
-
-  try {
-    document.cookie = `${encodeURIComponent(key)}=${encodeURIComponent(serialized)}; path=/; SameSite=Lax`;
-  } catch {
-    // Ignore cookie failures.
-  }
-
-  try {
-    const payload = window.name ? JSON.parse(window.name) : {};
-    payload[key] = value;
-    window.name = JSON.stringify(payload);
-  } catch {
-    // Ignore window.name failures.
+    return [];
   }
 }
 
-async function getMenu() {
-  if (window.thefoxCloud) {
-    try {
-      const cloudMenu = await window.thefoxCloud.getMenu();
-      if (cloudMenu.length) {
-        writeStore(STORAGE_KEYS.menu, cloudMenu);
-        return cloudMenu;
-      }
-    } catch (error) {
-      console.warn("Could not load Supabase menu.", error);
-    }
-  }
-
-  const menu = readStore(STORAGE_KEYS.menu, []);
-  return Array.isArray(menu) ? menu : [];
+function saveCart() {
+  try { localStorage.setItem(cartKey, JSON.stringify(cart)); } catch { /* This tab still holds the cart. */ }
 }
 
-function setCart(cart) {
-  writeStore(STORAGE_KEYS.checkout, cart);
-}
-
-function getCart() {
-  return readStore(STORAGE_KEYS.checkout, []);
-}
-
-function formatMoney(value) {
-  return `${Number(value || 0).toLocaleString("en-US")} ALL`;
-}
-
-async function addItemToCart(itemId) {
-  const product = (await getMenu()).find((entry) => entry.id === itemId);
-  if (!product) return;
-
-  const cart = getCart();
-  const existing = cart.find((entry) => entry.id === itemId);
-
-  if (existing) {
-    existing.quantity += 1;
-    existing.name = product.name;
-    existing.price = Number(product.price);
-  } else {
-    cart.push({ id: product.id, name: product.name, price: Number(product.price), quantity: 1 });
-  }
-
-  setCart(cart);
-  renderCart();
-}
-
-function updateQuantity(itemId, delta) {
-  const cart = getCart();
-  const next = cart
-    .map((entry) => {
-      if (entry.id !== itemId) return entry;
-      return { ...entry, quantity: Math.max(0, entry.quantity + delta) };
-    })
-    .filter((entry) => entry.quantity > 0);
-
-  setCart(next);
-  renderCart();
-}
-
-async function renderMenu() {
-  const menuGrid = document.querySelector("#menuGrid");
-  const filters = document.querySelector("#menuFilters");
-  const search = document.querySelector("#menuSearch");
-  if (!menuGrid || !filters) return;
-
-  const menu = await getMenu();
-  const categories = ["All", ...new Set(menu.map((item) => item.category))];
-  let activeCategory = "All";
-
-  function paint() {
-    const query = search?.value.trim().toLowerCase() || "";
-    const visible = menu.filter((item) => {
-      const matchesCategory = activeCategory === "All" || item.category === activeCategory;
-      const matchesSearch = `${item.name} ${item.description} ${item.category}`.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
-    });
-
-    filters.innerHTML = categories
-      .map((category) => `<button class="filter-button ${category === activeCategory ? "active" : ""}" type="button" data-category="${category}">${category}</button>`)
-      .join("");
-
-    menuGrid.innerHTML = visible
-      .map(
-        (item) => `
-          <article class="delivery-card">
-            <div class="delivery-card-top">
-              ${item.featured ? '<span class="badge">Featured</span>' : ""}
-              <button class="add-button" type="button" data-add="${item.id}" aria-label="Add ${item.name}">
-                <i data-lucide="plus"></i>
-              </button>
-            </div>
-            <div class="delivery-card-body">
-              <h3>${item.name}</h3>
-              <p>${item.description}</p>
-            </div>
-            <div class="delivery-card-footer">
-              <span class="category-pill">${item.category}</span>
-              <span class="price">${formatMoney(item.price)}</span>
-            </div>
-          </article>
-        `,
-      )
-      .join("");
-
-    if (!visible.length) {
-      menuGrid.innerHTML = '<div class="empty-state-panel">No products match your search.</div>';
-    }
-
-    window.lucide?.createIcons();
-  }
-
-  filters.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-category]");
-    if (!button) return;
-    activeCategory = button.dataset.category;
-    paint();
-  });
-
-  search?.addEventListener("input", paint);
-
-  menuGrid.addEventListener("click", (event) => {
-    const trigger = event.target.closest("[data-add]");
-    if (!trigger) return;
-    addItemToCart(trigger.dataset.add);
-  });
-
-  paint();
-}
-
-function renderCart() {
-  const cartItems = document.querySelector("#cartItems");
-  const cartCount = document.querySelector("#cartCount");
-  const subtotalEl = document.querySelector("#subtotal");
-  const totalEl = document.querySelector("#total");
-  if (!cartItems || !cartCount || !subtotalEl || !totalEl) return;
-
-  const cart = getCart();
-  const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+function cartTotal() {
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const total = subtotal + DELIVERY_FEE;
+  return { subtotal, total: subtotal + (cart.length ? DELIVERY_FEE : 0) };
+}
 
-  const language = localStorage.getItem("thefox.language") || "en";
-  cartCount.textContent = language === "sq"
-    ? `${itemCount} ${itemCount === 1 ? "artikull" : "artikuj"}`
-    : `${itemCount} item${itemCount === 1 ? "" : "s"}`;
+async function loadMenu() {
+  const version = ++menuVersion;
+  try {
+    const latest = await window.thefoxCloud.getMenu();
+    if (version !== menuVersion) return;
+    menu = latest;
+    menuState = "";
+    if (!submitting && !pendingOrder) syncCartWithMenu();
+  } catch {
+    if (version !== menuVersion) return;
+    menuState = "menuUnavailable";
+  }
+  renderMenu();
+  renderCart();
+}
 
-  subtotalEl.textContent = formatMoney(subtotal);
-  document.querySelector("#deliveryFee").textContent = formatMoney(cart.length ? DELIVERY_FEE : 0);
-  totalEl.textContent = formatMoney(cart.length ? total : 0);
+function syncCartWithMenu() {
+  const revised = cart.flatMap((item) => {
+    const product = menu.find(({ id }) => id === item.id);
+    return product ? [{ id: item.id, name: product.name, price: product.price, quantity: item.quantity }] : [];
+  });
+  if (JSON.stringify(revised) !== JSON.stringify(cart)) {
+    cart = revised;
+    saveCart();
+    if (!pendingOrder) orderError = "cartUpdated";
+  }
+}
 
-  if (!cart.length) {
-    subtotalEl.textContent = formatMoney(0);
-    document.querySelector("#deliveryFee").textContent = formatMoney(0);
-    totalEl.textContent = formatMoney(0);
-    cartItems.classList.add("empty");
-    const language = localStorage.getItem("thefox.language") || "en";
-    cartItems.innerHTML = language === "sq"
-      ? "<p>Shporta është bosh. Shto disa të preferuara për të filluar.</p>"
-      : "<p>Your cart is empty. Add a few favourites to get started.</p>";
+function renderMenu() {
+  const categories = [...new Set(menu.map((item) => item.category))];
+  if (!categories.includes(activeCategory)) activeCategory = null;
+
+  const previousCategory = document.activeElement?.closest("#menuFilters button");
+  filters.innerHTML = menuState || !categories.length ? "" : [null, ...categories].map((category, index) => `
+    <button type="button" data-index="${index}" aria-pressed="${category === activeCategory}">
+      ${escapeDeliveryText(category === null ? theFoxText("all") : theFoxMenuCategory(category))}
+    </button>`).join("");
+  if (previousCategory) filters.children[previousCategory.dataset.index]?.focus({ preventScroll: true });
+
+  const normalizeSearch = (text) => text.toLocaleLowerCase().normalize("NFD").replace(/\p{Mark}/gu, "");
+  const query = normalizeSearch(search.value.trim());
+  const shown = menu.filter((item) => (activeCategory === null || item.category === activeCategory) &&
+    normalizeSearch(`${item.name} ${item.description} ${item.category} ${theFoxMenuCategory(item.category)}`).includes(query));
+  const empty = menuState || (!menu.length ? "menuEmpty" : "noMatches");
+  retryMenu.hidden = menuState !== "menuUnavailable";
+  document.querySelector("#menuStatus").textContent = menuState || !shown.length ? theFoxText(empty) : "";
+  if (menuState || !shown.length) {
+    menuGrid.innerHTML = `<p class="delivery-empty">${theFoxText(empty)}</p>`;
     return;
   }
 
-  cartItems.classList.remove("empty");
-  cartItems.innerHTML = cart
-    .map(
-      (item) => `
-        <div class="cart-item">
-          <div>
-            <strong>${item.name}</strong>
-            <span>${formatMoney(item.price)} each</span>
-          </div>
-          <div class="qty-controls">
-            <button type="button" data-change="-${item.id}" aria-label="Decrease ${item.name}">−</button>
-            <span>${item.quantity}</span>
-            <button type="button" data-change="+${item.id}" aria-label="Increase ${item.name}">+</button>
-          </div>
-        </div>
-      `,
-    )
-    .join("");
+  const previousItem = document.activeElement?.dataset.add;
+  menuGrid.innerHTML = categories.filter((category) => shown.some((item) => item.category === category)).map((category) => `
+    <section class="catalog-category">
+      <h3>${escapeDeliveryText(theFoxMenuCategory(category))}</h3>
+      <div class="delivery-grid">
+        ${shown.filter((item) => item.category === category).map((item) => `
+          <article class="delivery-card">
+            <div class="dish-heading">
+              <h4>${escapeDeliveryText(item.name)}</h4>
+              ${item.featured ? `<span class="dish-featured">${theFoxText("featured")}</span>` : ""}
+            </div>
+            ${item.description ? `<p>${escapeDeliveryText(item.description)}</p>` : ""}
+            <div class="dish-controls">
+              <strong>${deliveryMoney(item.price)}</strong>
+              <button class="dish-add" type="button" data-add="${escapeDeliveryText(item.id)}"
+                aria-label="${escapeDeliveryText(`${theFoxText("addItem")} ${item.name}`)}">
+                <i data-lucide="plus"></i><span>${theFoxText("addItem")}</span>
+              </button>
+            </div>
+          </article>`).join("")}
+      </div>
+    </section>`).join("");
 
-  cartItems.querySelectorAll("[data-change]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const change = button.dataset.change;
-      const sign = change.startsWith("-") ? -1 : 1;
-      const itemId = change.replace(/[+-]/g, "");
-      updateQuantity(itemId, sign);
-    });
-  });
+  [...menuGrid.querySelectorAll("button[data-add]")].find((button) => button.dataset.add === previousItem)?.focus({ preventScroll: true });
+  icons();
+}
+
+function changeQuantity(id, delta) {
+  if (submitting || pendingOrder) return;
+  let item = cart.find((entry) => entry.id === id);
+  if (!item && delta > 0) {
+    if (cart.length >= DELIVERY_MAX_ITEMS) {
+      orderError = "tooManyItems";
+      renderCart();
+      document.querySelector("#cartAnnouncement").textContent = theFoxText(orderError);
+      return;
+    }
+    const product = menu.find((entry) => entry.id === id);
+    if (!product) return;
+    item = { id, name: product.name, price: product.price, quantity: 0 };
+    cart.push(item);
+  }
+  if (!item || item.quantity + delta > DELIVERY_MAX_QUANTITY) return;
+  item.quantity += delta;
+  if (!item.quantity) cart = cart.filter((entry) => entry !== item);
+  receipt.hidden = true;
+  orderError = "";
+  saveCart();
+  renderCart();
+  document.querySelector("#cartAnnouncement").textContent = delta > 0
+    ? `${theFoxText("dishAdded")}: ${item.name} (${item.quantity})`
+    : `${item.name}: ${item.quantity}`;
+}
+
+function renderCart() {
+  const count = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const { subtotal, total } = cartTotal();
+  document.querySelector("#cartCount").textContent = `${count} ${theFoxText(count === 1 ? "item" : "items")}`;
+  document.querySelector("#headerCount").textContent = count;
+  document.querySelector("#mobileCount").textContent = count;
+  document.querySelector("#mobileTotal").textContent = deliveryMoney(total);
+  document.querySelector("#mobileCartBar").hidden = !count;
+  document.querySelector("#checkoutDetails").hidden = !count;
+  document.querySelector("#subtotal").textContent = deliveryMoney(subtotal);
+  document.querySelector("#deliveryFee").textContent = deliveryMoney(DELIVERY_FEE);
+  document.querySelector("#heroFee").textContent = deliveryMoney(DELIVERY_FEE);
+  document.querySelector("#total").textContent = deliveryMoney(total);
+  form.hidden = !count && !pendingOrder;
+  submitOrder.disabled = submitting || Boolean(menuState && !pendingOrder);
+  submitOrder.dataset.i18n = submitting ? "sendingOrder" : "placeOrder";
+  submitOrder.textContent = theFoxText(submitOrder.dataset.i18n);
+  orderMessage.textContent = orderError ? theFoxText(orderError) : "";
+  form.querySelectorAll("input, textarea").forEach((field) => { field.readOnly = submitting || Boolean(pendingOrder); });
+  menuGrid.querySelectorAll("[data-add]").forEach((button) => { button.disabled = submitting || Boolean(pendingOrder); });
+
+  const previous = document.activeElement;
+  const previousControl = cartItems.contains(previous) && previous.dataset.change;
+  const previousId = previous?.dataset.id;
+  const disabled = submitting || pendingOrder ? "disabled" : "";
+  cartItems.innerHTML = cart.length ? cart.map((item) => `
+    <div class="cart-item">
+      <div><strong>${escapeDeliveryText(item.name)}</strong><span>${deliveryMoney(item.price * item.quantity)}</span></div>
+      <div class="qty-controls">
+        <button type="button" data-change="-1" data-id="${escapeDeliveryText(item.id)}" ${disabled}
+          aria-label="${escapeDeliveryText(`${theFoxText("removeItem")} ${item.name}`)}">−</button>
+        <span>${item.quantity}</span>
+        <button type="button" data-change="1" data-id="${escapeDeliveryText(item.id)}" ${disabled || (item.quantity >= DELIVERY_MAX_QUANTITY ? "disabled" : "")}
+          aria-label="${escapeDeliveryText(`${theFoxText("addItem")} ${item.name}`)}">+</button>
+      </div>
+    </div>`).join("") : `<p class="empty-cart">${theFoxText("cartEmpty")}</p>`;
+  if (previousControl) {
+    const controls = [...cartItems.querySelectorAll("button:not(:disabled)")];
+    (controls.find((button) => button.dataset.id === previousId && button.dataset.change === previousControl)
+      ?? controls.find((button) => button.dataset.id === previousId)
+      ?? controls[0] ?? checkout).focus({ preventScroll: true });
+  }
+
+  if (lastReceipt) {
+    document.querySelector("#receiptDetails").textContent =
+      `${theFoxText("orderReference")} #${lastReceipt.reference} · ${deliveryMoney(lastReceipt.total)}`;
+  }
 }
 
 async function placeOrder(event) {
   event.preventDefault();
-  const form = event.currentTarget;
-  const cart = getCart();
-  const message = document.querySelector("#orderMessage");
-
-  if (!cart.length) {
-    message.textContent = "Please add at least one product before placing an order.";
-    message.style.color = "#a8321c";
-    return;
-  }
-
-  const data = Object.fromEntries(new FormData(form).entries());
-  const order = {
-    id: crypto.randomUUID(),
-    createdAt: new Date().toISOString(),
-    status: "new",
-    items: cart,
-    total: cart.reduce((sum, item) => sum + item.price * item.quantity, 0) + DELIVERY_FEE,
-    customer: {
-      name: data.name,
-      phone: data.phone,
-      address: data.address,
-      notes: data.notes || "",
-    },
-  };
-
-  const orders = readStore(STORAGE_KEYS.orders, []);
-  orders.unshift(order);
-  writeStore(STORAGE_KEYS.orders, orders);
-
-  if (window.thefoxCloud) {
-    try {
-      await window.thefoxCloud.createOrder(order);
-    } catch (error) {
-      console.error("Supabase order submission failed.", error);
-      message.textContent = "Order could not be sent. Please try again.";
-      message.style.color = "#a8321c";
+  if (submitting || (!pendingOrder && (!cart.length || menuState))) return;
+  if (!pendingOrder) {
+    const fields = new FormData(form);
+    const customer = Object.fromEntries([...fields].map(([key, value]) => [key, value.trim()]));
+    if (!customer.name || !customer.address || !/^[+\d() .-]+$/.test(customer.phone) || customer.phone.replace(/\D/g, "").length < 7) {
+      orderError = "checkDetails";
+      renderCart();
+      orderMessage.scrollIntoView({ block: "nearest" });
       return;
     }
+    pendingOrder = {
+      id: crypto.randomUUID(),
+      items: cart.map(({ id, price, quantity }) => ({ id, price, quantity })),
+      total: cartTotal().total,
+      customer,
+    };
   }
 
-  setCart([]);
+  submitting = true;
+  orderError = "";
   renderCart();
-  form.reset();
-  message.textContent = "Your delivery order was sent successfully.";
-  message.style.color = "#315747";
-
-  document.body.classList.remove("cart-open");
-  const backdrop = document.querySelector("#cartBackdrop");
-  if (backdrop) backdrop.hidden = true;
-
-  window.dispatchEvent(new CustomEvent("thefox:new-order", { detail: order }));
-}
-
-function subscribeToMenuUpdates() {
-  if (!window.thefoxCloud) return;
-  window.thefoxCloud.subscribe("menu_items", async () => {
-    const menu = await getMenu();
-    const cart = getCart().map((entry) => {
-      const product = menu.find((item) => item.id === entry.id);
-      return product ? { ...entry, name: product.name, price: Number(product.price) } : entry;
-    });
-    setCart(cart);
-    await renderMenu();
-    renderCart();
-  });
-}
-
-function listenForLiveOrderUpdates() {
-  const adminOpen = document.body.dataset.adminPage === "true";
-  if (!adminOpen) return;
-
-  window.addEventListener("storage", (event) => {
-    if (event.key === STORAGE_KEYS.orders) {
-      window.dispatchEvent(new CustomEvent("thefox:new-order", { detail: { fromStorage: true } }));
+  try {
+    const sent = await window.thefoxCloud.createOrder(pendingOrder);
+    lastReceipt = { reference: deliveryOrderReference(sent.id), total: sent.total };
+    pendingOrder = undefined;
+    cart = [];
+    saveCart();
+    form.reset();
+    receipt.hidden = false;
+    if (dialog.open) dialog.close();
+    receipt.focus({ preventScroll: true });
+    receipt.scrollIntoView({ block: "center" });
+  } catch (error) {
+    if (error.code === "P0001" && error.message === "menu_changed") {
+      pendingOrder = undefined;
+      orderError = "cartUpdated";
+      await loadMenu();
+    } else {
+      if (error.code === "P0001") pendingOrder = undefined;
+      orderError = "orderError";
     }
-  });
+    orderMessage.scrollIntoView({ block: "nearest" });
+  } finally {
+    submitting = false;
+    if (!pendingOrder && !menuState) syncCartWithMenu();
+    renderCart();
+  }
 }
 
-function wireMobileCart() {
-  const openButton = document.querySelector("#openCartButton");
-  const closeButton = document.querySelector("#closeCartButton");
-  const backdrop = document.querySelector("#cartBackdrop");
-  if (!openButton || !closeButton || !backdrop) return;
-
-  function openCart(event) {
-    if (!window.matchMedia("(max-width: 640px)").matches) return;
-    event?.preventDefault();
-    document.body.classList.add("cart-open");
-    backdrop.hidden = false;
+function wireCart() {
+  function placeCheckout() {
+    if (mobileView.matches) {
+      dialog.append(checkout);
+    } else {
+      if (dialog.open) dialog.close();
+      document.querySelector(".delivery-layout").append(checkout);
+    }
   }
 
-  function closeCart() {
-    document.body.classList.remove("cart-open");
-    backdrop.hidden = true;
-  }
-
-  openButton.addEventListener("click", openCart);
-  closeButton.addEventListener("click", closeCart);
-  backdrop.addEventListener("click", closeCart);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeCart();
+  document.querySelectorAll(".header-cart, #mobileCartButton").forEach((opener) => {
+    opener.addEventListener("click", (event) => {
+      if (!mobileView.matches) return;
+      event.preventDefault();
+      cartOpener = opener;
+      dialog.showModal();
+    });
   });
+
+  document.querySelector("#closeCartButton").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog && (event.clientY < dialog.getBoundingClientRect().top)) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    if (!receipt.hidden || !mobileView.matches) return;
+    const fallback = document.querySelector(".header-cart");
+    (cartOpener?.getClientRects().length ? cartOpener : fallback).focus();
+  });
+
+  mobileView.addEventListener("change", placeCheckout);
+  placeCheckout();
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+filters.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-index]");
+  if (!button) return;
+  activeCategory = [null, ...new Set(menu.map((item) => item.category))][Number(button.dataset.index)];
   renderMenu();
-  subscribeToMenuUpdates();
   renderCart();
-
-  const orderForm = document.querySelector("#orderForm");
-  orderForm?.addEventListener("submit", placeOrder);
-
-  const search = document.querySelector("#menuSearch");
-  if (search) search.value = "";
-
-  window.lucide?.createIcons();
-  wireMobileCart();
 });
+menuGrid.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-add]");
+  if (button) changeQuantity(button.dataset.add, 1);
+});
+cartItems.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-change]");
+  if (button) changeQuantity(button.dataset.id, Number(button.dataset.change));
+});
+search.addEventListener("input", () => {
+  renderMenu();
+  renderCart();
+});
+retryMenu.addEventListener("click", loadMenu);
+form.addEventListener("submit", placeOrder);
+document.addEventListener("thefox:language", () => {
+  renderMenu();
+  renderCart();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) loadMenu();
+});
+
+wireCart();
+renderMenu();
+renderCart();
+loadMenu();
+window.thefoxCloud?.subscribe("menu_items", loadMenu);
+icons();
