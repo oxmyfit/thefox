@@ -62,9 +62,7 @@ drop policy if exists "Public can create event inquiries" on public.event_inquir
 drop policy if exists "Public can read event inquiries" on public.event_inquiries;
 drop policy if exists "Public can update event inquiries" on public.event_inquiries;
 
--- Create staff accounts in Supabase Auth and assign their app_metadata:
--- update auth.users set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
---   || '{"thefox_staff": true}'::jsonb where id = '<staff user UUID>';
+-- Use supabase-staff.sql to grant staff access to users created in Supabase Auth.
 create or replace function public.is_thefox_staff()
 returns boolean
 language sql stable
@@ -76,8 +74,8 @@ $$;
 revoke all on function public.is_thefox_staff() from public, anon;
 grant execute on function public.is_thefox_staff() to authenticated;
 
+revoke all on public.menu_items from public, anon, authenticated;
 grant select on public.menu_items to anon, authenticated;
-revoke insert, update, delete, truncate on public.menu_items from public, anon;
 grant insert, update, delete on public.menu_items to authenticated;
 
 create policy "Public can read menu" on public.menu_items
@@ -213,41 +211,30 @@ $$;
 revoke all on function public.replace_delivery_menu(jsonb) from public, anon;
 grant execute on function public.replace_delivery_menu(jsonb) to authenticated;
 
+-- Public forms can submit new requests. Staff can see the submitted details.
+revoke all on public.reservations, public.event_inquiries from public, anon, authenticated;
+grant insert on public.reservations, public.event_inquiries to anon, authenticated;
+grant select on public.reservations, public.event_inquiries to authenticated;
+grant update (status) on public.reservations to authenticated;
+
 create policy "Public can create reservations" on public.reservations
-  for insert to anon with check (true);
-create policy "Public can read reservations" on public.reservations
-  for select to anon using (true);
-create policy "Public can update reservations" on public.reservations
-  for update to anon using (true) with check (true);
-
+  for insert to anon, authenticated with check (status = 'new');
 create policy "Public can create event inquiries" on public.event_inquiries
-  for insert to anon with check (true);
-create policy "Public can read event inquiries" on public.event_inquiries
-  for select to anon using (true);
-create policy "Public can update event inquiries" on public.event_inquiries
-  for update to anon using (true) with check (true);
+  for insert to anon, authenticated with check (status = 'new');
 
--- Staff use the same session across the delivery dashboard and the booking dashboard.
-grant select, update on public.reservations to authenticated;
-grant select on public.event_inquiries to authenticated;
+drop policy if exists "Staff can create reservations" on public.reservations;
+drop policy if exists "Staff can create event inquiries" on public.event_inquiries;
 drop policy if exists "Staff can read reservations" on public.reservations;
 drop policy if exists "Staff can update reservations" on public.reservations;
 drop policy if exists "Staff can read event inquiries" on public.event_inquiries;
 create policy "Staff can read reservations" on public.reservations
   for select to authenticated using ((select public.is_thefox_staff()));
 create policy "Staff can update reservations" on public.reservations
-  for update to authenticated using ((select public.is_thefox_staff())) with check ((select public.is_thefox_staff()));
+  for update to authenticated
+  using ((select public.is_thefox_staff()))
+  with check ((select public.is_thefox_staff()) and status in ('accepted', 'denied'));
 create policy "Staff can read event inquiries" on public.event_inquiries
   for select to authenticated using ((select public.is_thefox_staff()));
-
--- Staff can also submit public forms while signed in on the storefront.
-grant insert on public.reservations, public.event_inquiries to authenticated;
-drop policy if exists "Staff can create reservations" on public.reservations;
-drop policy if exists "Staff can create event inquiries" on public.event_inquiries;
-create policy "Staff can create reservations" on public.reservations
-  for insert to authenticated with check ((select public.is_thefox_staff()));
-create policy "Staff can create event inquiries" on public.event_inquiries
-  for insert to authenticated with check ((select public.is_thefox_staff()));
 
 do $$
 begin

@@ -1,7 +1,8 @@
 if (window.supabase) {
+  // Use the project URL and the browser publishable key from the same Supabase project.
   window.thefoxSupabase = window.supabase.createClient(
-    "https://wphjuschupdevhaswuzy.supabase.co",
-    "sb_publishable_DF8Zfi22tf1vKUFVk9I3tw_atUDcTGp"
+    "https://zwigpzfwxvigdkezmsyw.supabase.co",
+    "sb_publishable_j1X917O66C5ldpX1w6sRYQ_qJDZlnH7"
   );
 
   const menuRow = (item, position) => ({
@@ -16,13 +17,13 @@ if (window.supabase) {
 
   window.thefoxCloud = {
     async getMenu() {
-      const { data, error } = await window.thefoxSupabase
+      const { data, error, status } = await window.thefoxSupabase
         .from("menu_items")
-        .select("*")
+        .select("id, category, name, description, price, featured, position")
         .order("position", { ascending: true })
         .order("id", { ascending: true });
 
-      if (error) throw error;
+      if (error) throw Object.assign(new Error(error.message), { status });
       return (data || []).map((item) => ({
         id: item.id,
         category: item.category,
@@ -123,14 +124,11 @@ if (window.supabase) {
     },
 
     async createReservation(reservation) {
-      const { data, error } = await window.thefoxSupabase
+      const { error } = await window.thefoxSupabase
         .from("reservations")
-        .insert(reservation)
-        .select()
-        .single();
+        .insert(reservation);
 
       if (error) throw error;
-      return data;
     },
 
     async updateReservationStatus(id, status) {
@@ -153,14 +151,11 @@ if (window.supabase) {
     },
 
     async createEventInquiry(inquiry) {
-      const { data, error } = await window.thefoxSupabase
+      const { error } = await window.thefoxSupabase
         .from("event_inquiries")
-        .insert(inquiry)
-        .select()
-        .single();
+        .insert(inquiry);
 
       if (error) throw error;
-      return data;
     },
 
     subscribe(table, callback, onStatus) {

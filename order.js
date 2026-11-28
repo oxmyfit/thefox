@@ -168,7 +168,8 @@ function renderCart() {
   submitOrder.disabled = submitting || Boolean(menuState && !pendingOrder);
   submitOrder.dataset.i18n = submitting ? "sendingOrder" : "placeOrder";
   submitOrder.textContent = theFoxText(submitOrder.dataset.i18n);
-  orderMessage.textContent = orderError ? theFoxText(orderError) : "";
+  const messageKey = orderError || (menuState === "menuUnavailable" && !pendingOrder ? menuState : "");
+  orderMessage.textContent = messageKey ? theFoxText(messageKey) : "";
   form.querySelectorAll("input, textarea").forEach((field) => { field.readOnly = submitting || Boolean(pendingOrder); });
   menuGrid.querySelectorAll("[data-add]").forEach((button) => { button.disabled = submitting || Boolean(pendingOrder); });
 
@@ -309,13 +310,8 @@ document.addEventListener("thefox:language", () => {
   renderMenu();
   renderCart();
 });
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) loadMenu();
-});
-
 wireCart();
 renderMenu();
 renderCart();
-loadMenu();
-window.thefoxCloud?.subscribe("menu_items", loadMenu);
+watchTheFoxMenu(loadMenu);
 icons();

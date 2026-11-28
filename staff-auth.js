@@ -1,3 +1,6 @@
+// This is the Supabase Auth account granted staff access by supabase-staff.sql.
+const THEFOX_STAFF_EMAIL = "staff@thefox.al";
+
 function connectStaffDashboard({ onOpen, onClose }) {
   const auth = window.thefoxSupabase?.auth;
   const gate = document.querySelector("#adminGate");
@@ -43,7 +46,7 @@ function connectStaffDashboard({ onOpen, onClose }) {
     message.textContent = "";
     try {
       const { data, error } = await auth.signInWithPassword({
-        email: fields.get("email").trim(),
+        email: THEFOX_STAFF_EMAIL,
         password: fields.get("password"),
       });
       if (error) throw error;
@@ -51,8 +54,10 @@ function connectStaffDashboard({ onOpen, onClose }) {
         await auth.signOut({ scope: "local" });
         message.textContent = "This account does not have staff access.";
       }
-    } catch {
-      message.textContent = "Sign-in failed. Check your email and password and try again.";
+    } catch (error) {
+      message.textContent = error.code === "invalid_credentials"
+        ? "Incorrect password. Try again."
+        : "Could not sign in. Please try again.";
     } finally {
       submit.disabled = false;
     }

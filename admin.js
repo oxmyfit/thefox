@@ -1,8 +1,3 @@
-const STORAGE_KEYS = {
-  reservations: "thefox.reservations",
-  events: "thefox.events",
-};
-
 const defaultMenu = [
   { id: "eggs-benedict", category: "Brunch Favorites", name: "Eggs Benedict", description: "Poached eggs, hollandaise, smoked ham.", price: 490, featured: true },
   { id: "avocado-toast", category: "Brunch Favorites", name: "Avocado Toast", description: "Avocado, sourdough, herbs, lemon oil.", price: 450, featured: false },
@@ -31,39 +26,7 @@ let staffOpen = false;
 let staffVersion = 0;
 let menuRequest = 0;
 let subscriptions = [];
-
-function readStore(key, fallback) {
-  try {
-    const stored = localStorage.getItem(key);
-    if (stored !== null) {
-      return JSON.parse(stored);
-    }
-  } catch {
-    // localStorage can fail on restricted file:// contexts.
-  }
-
-  try {
-    const cookieKey = encodeURIComponent(key);
-    const cookie = document.cookie.split("; ").find((entry) => entry.startsWith(`${cookieKey}=`));
-    if (cookie) {
-      const rawValue = decodeURIComponent(cookie.split("=").slice(1).join("="));
-      return JSON.parse(rawValue);
-    }
-  } catch {
-    // Ignore cookie parse errors.
-  }
-
-  try {
-    const payload = window.name ? JSON.parse(window.name) : {};
-    if (payload && Object.prototype.hasOwnProperty.call(payload, key)) {
-      return payload[key];
-    }
-  } catch {
-    // Ignore window.name parse errors.
-  }
-
-  return fallback;
-}
+let stopWatchingMenu;
 
 async function changeMenu(mutation) {
   if (!staffOpen || !menuReady || savingMenu) return false;
@@ -96,7 +59,7 @@ function renderMenuRows() {
   document.querySelector("#resetMenu").disabled = !menuReady || savingMenu;
   document.querySelector("#exportMenu").disabled = !menuReady;
   const visible = menu.filter((item) => {
-    const haystack = `${escapeDeliveryText(item.name)} ${escapeDeliveryText(item.category)} ${escapeDeliveryText(item.description)}`.toLowerCase();
+    const haystack = `${item.name} ${item.category} ${item.description}`.toLowerCase();
     return haystack.includes(term);
   });
 
@@ -109,7 +72,7 @@ function renderMenuRows() {
             <span>${escapeDeliveryText(item.description)}</span>
           </td>
           <td>${escapeDeliveryText(item.category)}</td>
-          <td>${Number(item.price).toLocaleString("en-US")} ALL</td>
+          <td>${deliveryMoney(item.price)}</td>
           <td>${item.featured ? '<span class="badge">Featured</span>' : "Standard"}</td>
           <td>
             <div class="table-actions">
@@ -141,39 +104,25 @@ function formatReservationDate(value) {
 async function renderRequests() {
   const version = staffVersion;
 
-  let reservations = [];
-  let events = [];
-
-  if (window.thefoxCloud) {
-    try {
-      reservations = await window.thefoxCloud.getReservations();
-      events = await window.thefoxCloud.getEventInquiries();
-    } catch (error) {
-      console.warn("Could not load cloud requests.", error);
-    }
-  }
-
-  if (!reservations.length) {
-    reservations = readStore(STORAGE_KEYS.reservations, []);
-  }
-  if (!events.length) {
-    events = readStore(STORAGE_KEYS.events, []);
-  }
-
+  const reservationTarget = document.querySelector("#reservationRows");
+  const eventTarget = document.querySelector("#eventRows");
+  const [reservationRequest, eventRequest] = await Promise.allSettled([
+    window.thefoxCloud.getReservations(),
+    window.thefoxCloud.getEventInquiries(),
+  ]);
   if (!staffOpen || version !== staffVersion) return;
 
+  const reservations = reservationRequest.value ?? [];
+  const events = eventRequest.value ?? [];
   const datedReservations = reservations.filter((item) => item.reservation_date === selectedReservationDate);
   const datedEvents = events.filter((item) => (item.event_date || getCreatedDate(item.created_at)) === selectedReservationDate);
 
-  const reservationTarget = document.querySelector("#reservationRows");
-  const eventTarget = document.querySelector("#eventRows");
-
   document.querySelector("#reservationDateTitle").textContent = formatReservationDate(selectedReservationDate);
   document.querySelector("#reservationDate").value = selectedReservationDate;
-  document.querySelector("#reservationStatCount").textContent = datedReservations.length;
-  document.querySelector("#reservationStatGuests").textContent = datedReservations.reduce((sum, item) => sum + Number(item.guests || 0), 0);
-  document.querySelector("#reservationStatAccepted").textContent = datedReservations.filter((item) => item.status === "accepted").length;
-  document.querySelector("#reservationStatPending").textContent = datedReservations.filter((item) => item.status === "new" || !item.status).length;
+  document.querySelector("#reservationStatCount").textContent = reservationRequest.status === "fulfilled" ? datedReservations.length : "—";
+  document.querySelector("#reservationStatGuests").textContent = reservationRequest.status === "fulfilled" ? datedReservations.reduce((sum, item) => sum + Number(item.guests || 0), 0) : "—";
+  document.querySelector("#reservationStatAccepted").textContent = reservationRequest.status === "fulfilled" ? datedReservations.filter((item) => item.status === "accepted").length : "—";
+  document.querySelector("#reservationStatPending").textContent = reservationRequest.status === "fulfilled" ? datedReservations.filter((item) => item.status === "new" || !item.status).length : "—";
 
   reservationTarget.innerHTML = datedReservations.length
     ? datedReservations.map((item) => `
@@ -189,7 +138,7 @@ async function renderRequests() {
             <button class="deny-order" type="button" data-reservation-action="denied" data-reservation-id="${escapeDeliveryText(item.id)}">Deny</button>
           </div>
         </div>`).join("")
-    : '<p class="empty-state">No reservations for this date.</p>';
+    : `<p class="empty-state">${reservationRequest.status === "rejected" ? "Could not load reservations. Reload to try again." : "No reservations for this date."}</p>`;
 
   eventTarget.innerHTML = datedEvents.length
     ? datedEvents.map((item) => `
@@ -198,7 +147,7 @@ async function renderRequests() {
           <span>${escapeDeliveryText(item.event_date || item.date || "")} — ${escapeDeliveryText(item.guests || 0)} guests</span>
           <span>${escapeDeliveryText(item.email || "")} ${escapeDeliveryText(item.phone || "")}</span>
         </div>`).join("")
-    : '<p class="empty-state">No event inquiries for this date.</p>';
+    : `<p class="empty-state">${eventRequest.status === "rejected" ? "Could not load event inquiries. Reload to try again." : "No event inquiries for this date."}</p>`;
 
   reservationTarget.querySelectorAll("[data-reservation-action]").forEach((button) => {
     button.addEventListener("click", async () => {
@@ -239,9 +188,12 @@ async function syncCloudMenu() {
     menuReady = true;
     if (menuMessage.dataset.loadError) menuMessage.textContent = "";
     delete menuMessage.dataset.loadError;
-  } catch {
+  } catch (error) {
     if (request !== menuRequest) return;
-    menuMessage.textContent = "Could not load the delivery menu. Reload to try again.";
+    menuReady = false;
+    menuMessage.textContent = error?.status === 402
+      ? "Supabase has restricted access to the menu. Check the project’s usage and billing."
+      : "Could not load the menu. Reload to try again.";
     menuMessage.dataset.loadError = "true";
   }
   renderMenuRows();
@@ -319,9 +271,8 @@ connectStaffDashboard({
   onOpen() {
     staffOpen = true;
     renderAll();
-    syncCloudMenu();
+    stopWatchingMenu = watchTheFoxMenu(syncCloudMenu);
     subscriptions = [
-      window.thefoxCloud.subscribe("menu_items", syncCloudMenu),
       window.thefoxCloud.subscribe("reservations", renderRequests),
       window.thefoxCloud.subscribe("event_inquiries", renderRequests),
     ];
@@ -330,6 +281,7 @@ connectStaffDashboard({
     staffOpen = false;
     ++staffVersion;
     ++menuRequest;
+    stopWatchingMenu?.();
     subscriptions.forEach((subscription) => window.thefoxSupabase.removeChannel(subscription));
     menu = [];
     menuReady = false;

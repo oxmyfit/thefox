@@ -17,6 +17,38 @@ function deliveryOrderReference(id) {
   return String(id).slice(-8).toUpperCase();
 }
 
+function watchTheFoxMenu(refresh) {
+  let timer;
+  function queueRefresh() {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 100);
+  }
+
+  function refreshWhenVisible() {
+    if (!document.hidden) queueRefresh();
+  }
+
+  function refreshRestoredPage(event) {
+    if (event.persisted) refreshWhenVisible();
+  }
+
+  const subscription = window.thefoxCloud?.subscribe("menu_items", queueRefresh, (status) => {
+    if (status === "SUBSCRIBED") queueRefresh();
+  });
+  document.addEventListener("visibilitychange", refreshWhenVisible);
+  window.addEventListener("online", refreshWhenVisible);
+  window.addEventListener("pageshow", refreshRestoredPage);
+  queueRefresh();
+
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", refreshWhenVisible);
+    window.removeEventListener("online", refreshWhenVisible);
+    window.removeEventListener("pageshow", refreshRestoredPage);
+    if (subscription) window.thefoxSupabase.removeChannel(subscription);
+  };
+}
+
 // Older versions copied customer records into browser storage on both order pages.
 try { localStorage.removeItem("thefox.orders"); } catch { /* Storage may be unavailable. */ }
 document.cookie = "thefox.orders=; Max-Age=0; path=/; SameSite=Lax";
