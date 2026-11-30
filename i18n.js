@@ -30,7 +30,7 @@ const THEFOX_TRANSLATIONS = {
     reservationFailed: "Cloud reservation failed: {detail}", eventReceived: "Event inquiry received.",
     eventFailed: "Cloud inquiry failed: {detail}",
     categoryBrunch: "Brunch Favorites", categoryCocktails: "Cocktails & Spritz", categoryCoffee: "Coffee & Soft Drinks",
-    categoryWine: "Wine & Spirits"
+    categoryWine: "Wine & Spirits", categoryFood: "Food"
   },
   sq: {
     home: "Kryefaqja", about: "Rreth nesh", menu: "Menuja", events: "Evente", reserve: "Rezervo", delivery: "Porosi me dërgesë", contact: "Kontakt", book: "Rezervo",
@@ -71,12 +71,13 @@ const THEFOX_TRANSLATIONS = {
     reservationFailed: "Kërkesa për rezervim nuk u dërgua. Provo përsëri.",
     eventReceived: "E morëm kërkesën për eventin tënd.", eventFailed: "Kërkesa për eventin nuk u dërgua. Provo përsëri.",
     categoryBrunch: "Pjata për brunch", categoryCocktails: "Kokteje dhe spritz", categoryCoffee: "Kafe dhe pije joalkoolike",
-    categoryWine: "Verëra dhe pije të forta"
+    categoryWine: "Verëra dhe pije të forta", categoryFood: "Ushqime"
   }
 };
 
 const menuCategoryKeys = new Map([
   ["Brunch Favorites", "categoryBrunch"],
+  ["Food", "categoryFood"],
   ["Cocktails & Spritz", "categoryCocktails"],
   ["Coffee & Soft Drinks", "categoryCoffee"],
   ["Wine & Spirits", "categoryWine"],
