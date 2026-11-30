@@ -417,7 +417,7 @@ h2 {
 
 .menu-photo {
   flex: none;
-  width: clamp(76px, 18vw, 116px);
+  width: clamp(104px, 40%, 152px);
   height: auto;
   aspect-ratio: 1;
   border-radius: 10px;
@@ -437,6 +437,15 @@ h2 {
   color: var(--muted);
   font-size: 0.96rem;
   line-height: 1.6;
+}
+
+@media (max-width: 540px) {
+  .menu-card:has(.menu-photo:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .menu-card:has(.menu-photo:not([hidden])) .price { justify-self: end; }
 }
 
 .price {
@@ -756,7 +765,7 @@ textarea:focus {
 .menu-photo-fields input::file-selector-button { min-height: 34px; }
 .menu-photo-fields small { color: var(--muted); }
 .menu-photo-fields button { justify-self: start; border: 0; padding: 4px 0; background: none; cursor: pointer; }
-.admin-table .menu-photo { width: 60px; }
+.admin-table .menu-photo { width: 72px; }
 .panel-heading {
   justify-content: space-between;
   gap: 12px;
