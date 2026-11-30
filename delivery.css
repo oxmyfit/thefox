@@ -231,7 +231,7 @@
 }
 .delivery-card p { margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.48; overflow-wrap: anywhere; }
 .delivery-card .dish-heading + p { margin-top: 5px; }
-.delivery-card .menu-photo { width: clamp(68px, 15vw, 96px); }
+.delivery-card .menu-photo { width: clamp(76px, 16vw, 108px); }
 .dish-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
 .dish-controls strong { color: #632b1c; font-size: 0.94rem; }
 .dish-add { color: #8f2f1b; background: #f8e9df; }
