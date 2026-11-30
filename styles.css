@@ -397,10 +397,32 @@ h2 {
 
 .menu-card {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
   padding: 20px;
   border-left: 3px solid rgba(201, 155, 69, 0.65);
+}
+
+.menu-item-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.menu-item-content > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.menu-photo {
+  flex: none;
+  width: clamp(52px, 14vw, 80px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--cream);
 }
 
 .menu-card h3,
@@ -709,6 +731,32 @@ textarea:focus {
   top: 94px;
 }
 
+.menu-photo-editor {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.menu-photo-preview {
+  display: grid;
+  width: 80px;
+  height: 80px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--cream);
+}
+
+.menu-photo-preview img { width: 100%; height: 100%; object-fit: cover; }
+.menu-photo-fields { display: grid; gap: 5px; }
+.menu-photo-fields input { min-width: 0; padding: 5px 7px; font-size: 0.85rem; }
+.menu-photo-fields input::file-selector-button { min-height: 34px; }
+.menu-photo-fields small { color: var(--muted); }
+.menu-photo-fields button { justify-self: start; border: 0; padding: 4px 0; background: none; cursor: pointer; }
+.admin-table .menu-photo { width: 44px; }
 .panel-heading {
   justify-content: space-between;
   gap: 12px;

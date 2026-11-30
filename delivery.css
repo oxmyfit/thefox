@@ -230,6 +230,8 @@
   font-weight: 750;
 }
 .delivery-card p { margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.48; overflow-wrap: anywhere; }
+.delivery-card .dish-heading + p { margin-top: 5px; }
+.delivery-card .menu-photo { width: clamp(52px, 12vw, 72px); }
 .dish-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
 .dish-controls strong { color: #632b1c; font-size: 0.94rem; }
 .dish-add { color: #8f2f1b; background: #f8e9df; }
@@ -416,8 +418,8 @@ html:has(.cart-dialog[open]), body:has(.cart-dialog[open]) { overflow: hidden; }
 @media (max-width: 465px) {
   .delivery-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .delivery-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; }
-  .dish-heading, .delivery-card p { grid-column: 1; }
-  .dish-controls { grid-column: 2; grid-row: 1 / span 2; flex-direction: column; align-items: stretch; text-align: center; margin: 0; }
+  .delivery-card .menu-item-content { gap: 8px; }
+  .dish-controls { grid-column: 2; grid-row: 1; flex-direction: column; align-items: stretch; text-align: center; margin: 0; }
   .dish-add { min-width: 61px; padding-inline: 7px; gap: 4px; font-size: 0.77rem; }
   .dish-add svg { width: 14px; }
   .dish-controls strong { font-size: 0.83rem; }

@@ -89,6 +89,18 @@
             <input name="featured" type="checkbox" />
             Featured item
           </label>
+          <div class="menu-photo-editor">
+            <div class="menu-photo-preview">
+              <span id="menuPhotoPlaceholder"><i data-lucide="image"></i></span>
+              <img id="menuPhotoPreview" width="80" height="80" alt="Product photo preview" hidden />
+            </div>
+            <div class="menu-photo-fields">
+              <label for="menuPhoto">Product photo</label>
+              <input id="menuPhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="menuPhotoHint" />
+              <small id="menuPhotoHint">Optional. JPG, PNG or WebP, up to 15 MB. Photos are cropped to a square.</small>
+              <button id="removeMenuPhoto" class="text-link" type="button" hidden>Remove photo</button>
+            </div>
+          </div>
           <button class="solid-button" type="submit">Save Item</button>
         </form>
 

@@ -19,6 +19,13 @@ const form = document.querySelector("#menuForm");
 const rows = document.querySelector("#adminMenuRows");
 const search = document.querySelector("#menuSearch");
 const menuMessage = document.querySelector("#menuMessage");
+const photoInput = document.querySelector("#menuPhoto");
+const photoPreview = document.querySelector("#menuPhotoPreview");
+const photoPlaceholder = document.querySelector("#menuPhotoPlaceholder");
+const removePhotoButton = document.querySelector("#removeMenuPhoto");
+let savedPhoto = null;
+let previewObjectUrl = "";
+let removeSavedPhoto = false;
 let menu = [];
 let menuReady = false;
 let savingMenu = false;
@@ -38,8 +45,10 @@ async function changeMenu(mutation) {
     await mutation();
     saved = true;
     await syncCloudMenu();
-  } catch {
-    if (staffOpen) menuMessage.textContent = "Could not save the menu change. Please try again.";
+  } catch (error) {
+    if (staffOpen) menuMessage.textContent = error instanceof Error
+      ? error.message
+      : "Could not save the menu change. Please try again.";
   } finally {
     savingMenu = false;
     if (staffOpen) renderMenuRows();
@@ -50,14 +59,95 @@ async function changeMenu(mutation) {
 function resetForm() {
   form.reset();
   form.elements.id.value = "";
+  editMenuPhoto(null);
   document.querySelector("#formTitle").textContent = "Add Menu Item";
 }
+
+function showMenuPhoto(url, isObjectUrl = false) {
+  if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+  previewObjectUrl = isObjectUrl ? url : "";
+  if (url) photoPreview.src = url;
+  else photoPreview.removeAttribute("src");
+  photoPreview.hidden = !url;
+  photoPlaceholder.hidden = Boolean(url);
+  removePhotoButton.hidden = !url;
+}
+
+function editMenuPhoto(item) {
+  savedPhoto = item;
+  removeSavedPhoto = false;
+  photoInput.value = "";
+  showMenuPhoto(item?.imageUrl || "");
+}
+
+function validateMenuPhoto(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 15 * 1024 * 1024) {
+    throw new Error("Choose a JPG, PNG or WebP photo up to 15 MB.");
+  }
+}
+
+async function cropMenuPhoto(file) {
+  validateMenuPhoto(file);
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const crop = Math.min(image.naturalWidth, image.naturalHeight);
+    const size = Math.min(480, crop);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, size, size);
+    context.drawImage(image, (image.naturalWidth - crop) / 2, (image.naturalHeight - crop) / 2,
+      crop, crop, 0, 0, size, size);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) throw new Error("Image encoding failed");
+    return blob;
+  } catch {
+    throw new Error("Could not read the photo. Try another image.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+photoInput.addEventListener("change", () => {
+  const file = photoInput.files[0];
+  menuMessage.textContent = "";
+  if (file) {
+    try {
+      validateMenuPhoto(file);
+      removeSavedPhoto = false;
+      showMenuPhoto(URL.createObjectURL(file), true);
+      return;
+    } catch (error) {
+      photoInput.value = "";
+      menuMessage.textContent = error.message;
+    }
+  }
+  showMenuPhoto(removeSavedPhoto ? "" : savedPhoto?.imageUrl || "");
+});
+
+removePhotoButton.addEventListener("click", () => {
+  photoInput.value = "";
+  removeSavedPhoto = Boolean(savedPhoto?.imagePath);
+  showMenuPhoto("");
+});
+
+photoPreview.addEventListener("error", () => {
+  photoPreview.hidden = true;
+  photoPlaceholder.hidden = false;
+});
 
 function renderMenuRows() {
   const term = search.value.trim().toLowerCase();
   form.querySelector("button[type=submit]").disabled = !menuReady || savingMenu;
   document.querySelector("#resetMenu").disabled = !menuReady || savingMenu;
   document.querySelector("#exportMenu").disabled = !menuReady;
+  document.querySelector("#clearForm").disabled = savingMenu;
+  photoInput.disabled = !menuReady || savingMenu;
+  removePhotoButton.disabled = savingMenu;
   const visible = menu.filter((item) => {
     const haystack = `${item.name} ${item.category} ${item.description}`.toLowerCase();
     return haystack.includes(term);
@@ -68,15 +158,18 @@ function renderMenuRows() {
       (item) => `
         <tr>
           <td>
-            <strong>${escapeDeliveryText(item.name)}</strong><br />
-            <span>${escapeDeliveryText(item.description)}</span>
+            <div class="menu-item-content">
+              ${menuPhotoMarkup(item)}
+              <div><strong>${escapeDeliveryText(item.name)}</strong><br />
+                <span>${escapeDeliveryText(item.description)}</span></div>
+            </div>
           </td>
           <td>${escapeDeliveryText(item.category)}</td>
           <td>${deliveryMoney(item.price)}</td>
           <td>${item.featured ? '<span class="badge">Featured</span>' : "Standard"}</td>
           <td>
             <div class="table-actions">
-              <button class="mini-button" type="button" data-edit="${escapeDeliveryText(item.id)}" title="Edit ${escapeDeliveryText(item.name)}" aria-label="Edit ${escapeDeliveryText(item.name)}">
+              <button class="mini-button" type="button" data-edit="${escapeDeliveryText(item.id)}" ${savingMenu ? "disabled" : ""} title="Edit ${escapeDeliveryText(item.name)}" aria-label="Edit ${escapeDeliveryText(item.name)}">
                 <i data-lucide="pencil"></i>
               </button>
               <button class="mini-button danger" type="button" data-delete="${escapeDeliveryText(item.id)}" ${savingMenu ? "disabled" : ""} title="Delete ${escapeDeliveryText(item.name)}" aria-label="Delete ${escapeDeliveryText(item.name)}">
@@ -218,7 +311,13 @@ form.addEventListener("submit", async (event) => {
   }
   const existing = menu.find((entry) => entry.id === id);
   const position = existing?.position ?? (menu.length ? menu[0].position - 1 : 0);
-  if (await changeMenu(() => window.thefoxCloud.saveMenuItem(item, position, Boolean(data.id)))) resetForm();
+  const file = photoInput.files[0];
+  const previousPath = savedPhoto?.imagePath;
+  const changePhoto = Boolean(file || removeSavedPhoto);
+  if (await changeMenu(async () => {
+    const photo = changePhoto ? { previousPath, blob: file ? await cropMenuPhoto(file) : null } : undefined;
+    await window.thefoxCloud.saveMenuItem(item, position, Boolean(data.id), photo);
+  })) resetForm();
 });
 
 rows.addEventListener("click", (event) => {
@@ -234,6 +333,7 @@ rows.addEventListener("click", (event) => {
     form.elements.category.value = item.category;
     form.elements.price.value = item.price;
     form.elements.featured.checked = item.featured;
+    editMenuPhoto(item);
     document.querySelector("#formTitle").textContent = "Edit Menu Item";
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -246,7 +346,7 @@ rows.addEventListener("click", (event) => {
 search.addEventListener("input", renderMenuRows);
 document.querySelector("#clearForm").addEventListener("click", resetForm);
 document.querySelector("#resetMenu").addEventListener("click", async () => {
-  if (await changeMenu(() => window.thefoxCloud.saveMenu(defaultMenu))) resetForm();
+  if (await changeMenu(() => window.thefoxCloud.saveMenu(defaultMenu, menu))) resetForm();
 });
 document.querySelector("#exportMenu").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(menu, null, 2)], { type: "application/json" });

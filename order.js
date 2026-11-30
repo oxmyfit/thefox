@@ -104,11 +104,16 @@ function renderMenu() {
       <div class="delivery-grid">
         ${shown.filter((item) => item.category === category).map((item) => `
           <article class="delivery-card">
-            <div class="dish-heading">
-              <h4>${escapeDeliveryText(item.name)}</h4>
-              ${item.featured ? `<span class="dish-featured">${theFoxText("featured")}</span>` : ""}
+            <div class="menu-item-content">
+              ${menuPhotoMarkup(item)}
+              <div>
+                <div class="dish-heading">
+                  <h4>${escapeDeliveryText(item.name)}</h4>
+                  ${item.featured ? `<span class="dish-featured">${theFoxText("featured")}</span>` : ""}
+                </div>
+                ${item.description ? `<p>${escapeDeliveryText(item.description)}</p>` : ""}
+              </div>
             </div>
-            ${item.description ? `<p>${escapeDeliveryText(item.description)}</p>` : ""}
             <div class="dish-controls">
               <strong>${deliveryMoney(item.price)}</strong>
               <button class="dish-add" type="button" data-add="${escapeDeliveryText(item.id)}"

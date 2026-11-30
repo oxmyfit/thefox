@@ -30,10 +30,13 @@ function renderMenu() {
     const visible = activeCategory === null ? menu : menu.filter((item) => item.category === activeCategory);
     menuGrid.innerHTML = visible.map((item) => `
       <article class="menu-card">
-        <div>
-          ${item.featured ? `<span class="badge">${theFoxText("featured")}</span>` : ""}
-          <h3>${escapeDeliveryText(item.name)}</h3>
-          <p>${escapeDeliveryText(item.description)}</p>
+        <div class="menu-item-content">
+          ${menuPhotoMarkup(item)}
+          <div>
+            ${item.featured ? `<span class="badge">${theFoxText("featured")}</span>` : ""}
+            <h3>${escapeDeliveryText(item.name)}</h3>
+            <p>${escapeDeliveryText(item.description)}</p>
+          </div>
         </div>
         <span class="price">${deliveryMoney(item.price)}</span>
       </article>`).join("");

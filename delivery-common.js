@@ -12,6 +12,18 @@ function escapeDeliveryText(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => entities[character]);
 }
 
+function menuPhotoMarkup(item) {
+  return item.imageUrl
+    ? `<img class="menu-photo" src="${escapeDeliveryText(item.imageUrl)}" alt="" width="80" height="80" loading="lazy" decoding="async" />`
+    : "";
+}
+
+document.addEventListener("error", (event) => {
+  if (event.target instanceof HTMLImageElement && event.target.classList.contains("menu-photo")) {
+    event.target.hidden = true;
+  }
+}, true);
+
 function deliveryOrderReference(id) {
   // Legacy orders and new orders both use UUIDs.
   return String(id).slice(-8).toUpperCase();

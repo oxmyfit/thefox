@@ -10,6 +10,8 @@ create table if not exists public.menu_items (
   position integer not null default 0
 );
 
+alter table public.menu_items add column if not exists image_path text;
+
 create table if not exists public.orders (
   id text primary key,
   created_at timestamptz not null default now(),
@@ -84,6 +86,32 @@ create policy "Public can read menu" on public.menu_items
 drop policy if exists "Staff can manage menu" on public.menu_items;
 create policy "Staff can manage menu" on public.menu_items
   for all to authenticated using ((select public.is_thefox_staff())) with check ((select public.is_thefox_staff()));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('menu-photos', 'menu-photos', true, 1048576, array['image/jpeg'])
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Staff can upload menu photos" on storage.objects;
+create policy "Staff can upload menu photos" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'menu-photos' and (select public.is_thefox_staff()));
+
+drop policy if exists "Staff can list menu photos" on storage.objects;
+create policy "Staff can list menu photos" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'menu-photos' and (select public.is_thefox_staff()));
+
+drop policy if exists "Staff can remove unused menu photos" on storage.objects;
+create policy "Staff can remove unused menu photos" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'menu-photos'
+    and (select public.is_thefox_staff())
+    and not exists (select 1 from public.menu_items where image_path = storage.objects.name)
+  );
 
 revoke all on public.orders from public, anon, authenticated;
 grant select, update (status) on public.orders to authenticated;
@@ -201,10 +229,18 @@ as $$
 begin
   if not public.is_thefox_staff() then raise exception 'staff_access_required'; end if;
   lock table public.menu_items in share row exclusive mode;
-  delete from public.menu_items;
   insert into public.menu_items (id, category, name, description, price, featured, position)
     select item.id, item.category, item.name, item.description, item.price, item.featured, item.position
-    from jsonb_to_recordset(menu) as item(id text, category text, name text, description text, price numeric, featured boolean, position integer);
+    from jsonb_to_recordset(menu) as item(id text, category text, name text, description text, price numeric, featured boolean, position integer)
+    on conflict (id) do update set
+      category = excluded.category,
+      name = excluded.name,
+      description = excluded.description,
+      price = excluded.price,
+      featured = excluded.featured,
+      position = excluded.position;
+  delete from public.menu_items as saved
+    where not exists (select 1 from jsonb_to_recordset(menu) as item(id text) where item.id = saved.id);
 end
 $$;
 

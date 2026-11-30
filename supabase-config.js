@@ -15,11 +15,25 @@ if (window.supabase) {
     position,
   });
 
+  const menuPhotos = () => window.thefoxSupabase.storage.from("menu-photos");
+
+  async function removeUnusedMenuPhotos(paths) {
+    const files = [...new Set(paths.filter(Boolean))];
+    if (!files.length) return;
+    try {
+      const { error } = await menuPhotos().remove(files);
+      if (error) throw error;
+    } catch (error) {
+      // The saved product is already correct. Cleanup can be retried from Storage.
+      console.warn("Could not clean up unused menu photos.", error);
+    }
+  }
+
   window.thefoxCloud = {
     async getMenu() {
       const { data, error, status } = await window.thefoxSupabase
         .from("menu_items")
-        .select("id, category, name, description, price, featured, position")
+        .select("id, category, name, description, price, featured, position, image_path")
         .order("position", { ascending: true })
         .order("id", { ascending: true });
 
@@ -32,30 +46,64 @@ if (window.supabase) {
         price: Number(item.price),
         featured: Boolean(item.featured),
         position: item.position,
+        imagePath: item.image_path ?? null,
+        imageUrl: item.image_path ? menuPhotos().getPublicUrl(item.image_path).data.publicUrl : "",
       }));
     },
 
-    async saveMenu(menu) {
+    async saveMenu(menu, previousMenu) {
       const { error } = await window.thefoxSupabase.rpc("replace_delivery_menu", { menu: menu.map(menuRow) });
       if (error) throw error;
+      const retained = new Set(menu.map((item) => item.id));
+      await removeUnusedMenuPhotos(previousMenu.filter((item) => !retained.has(item.id)).map((item) => item.imagePath));
     },
 
-    async saveMenuItem(item, position, editing) {
+    async saveMenuItem(item, position, editing, photo) {
       const table = window.thefoxSupabase.from("menu_items");
       const row = menuRow(item, position);
-      if (editing) {
-        const { data, error } = await table.update(row).eq("id", item.id).select("id").maybeSingle();
-        if (error) throw error;
-        if (!data) throw new Error("Menu item was removed.");
-      } else {
-        const { error } = await table.insert(row);
-        if (error) throw error;
+      if (photo) {
+        row.image_path = null;
+        if (photo.blob) {
+          const path = `${crypto.randomUUID()}.jpg`;
+          const { error } = await menuPhotos().upload(path, photo.blob, {
+            contentType: "image/jpeg",
+            cacheControl: "31536000",
+          });
+          if (error) throw new Error("Could not upload the photo. Please try again.");
+          row.image_path = path;
+        }
       }
+
+      let result;
+      if (editing) {
+        let update = table.update(row).eq("id", item.id);
+        if (photo) {
+          update = photo.previousPath
+            ? update.eq("image_path", photo.previousPath)
+            : update.is("image_path", null);
+        }
+        result = await update.select("id").maybeSingle();
+      } else {
+        result = await table.insert(row);
+      }
+
+      if (result.error) {
+        // After a network failure the database may still commit the new path.
+        if (result.status >= 400 && result.status < 500) await removeUnusedMenuPhotos([row.image_path]);
+        throw result.error;
+      }
+      if (editing && !result.data) {
+        await removeUnusedMenuPhotos([row.image_path]);
+        throw new Error("This item or its photo changed. Open it again before saving.");
+      }
+      if (photo) await removeUnusedMenuPhotos([photo.previousPath]);
     },
 
     async deleteMenuItem(id) {
-      const { error } = await window.thefoxSupabase.from("menu_items").delete().eq("id", id);
+      const { data, error } = await window.thefoxSupabase.from("menu_items")
+        .delete().eq("id", id).select("image_path").maybeSingle();
       if (error) throw error;
+      await removeUnusedMenuPhotos([data?.image_path]);
     },
 
     async getOrders(date) {
