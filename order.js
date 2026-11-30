@@ -4,6 +4,7 @@ const filters = document.querySelector("#menuFilters");
 const search = document.querySelector("#menuSearch");
 const retryMenu = document.querySelector("#retryMenu");
 const form = document.querySelector("#orderForm");
+const paymentOptions = document.querySelector("#paymentOptions");
 const submitOrder = document.querySelector("#submitOrder");
 const orderMessage = document.querySelector("#orderMessage");
 const receipt = document.querySelector("#orderReceipt");
@@ -175,6 +176,7 @@ function renderCart() {
   submitOrder.textContent = theFoxText(submitOrder.dataset.i18n);
   const messageKey = orderError || (menuState === "menuUnavailable" && !pendingOrder ? menuState : "");
   orderMessage.textContent = messageKey ? theFoxText(messageKey) : "";
+  paymentOptions.disabled = submitting || Boolean(pendingOrder);
   form.querySelectorAll("input, textarea").forEach((field) => { field.readOnly = submitting || Boolean(pendingOrder); });
   menuGrid.querySelectorAll("[data-add]").forEach((button) => { button.disabled = submitting || Boolean(pendingOrder); });
 
@@ -201,8 +203,9 @@ function renderCart() {
   }
 
   if (lastReceipt) {
+    const payment = theFoxText(lastReceipt.paymentMethod === "card" ? "cardOnDelivery" : "cash");
     document.querySelector("#receiptDetails").textContent =
-      `${theFoxText("orderReference")} #${lastReceipt.reference} · ${deliveryMoney(lastReceipt.total)}`;
+      `${theFoxText("orderReference")} #${lastReceipt.reference} · ${deliveryMoney(lastReceipt.total)} · ${payment}`;
   }
 }
 
@@ -211,6 +214,8 @@ async function placeOrder(event) {
   if (submitting || (!pendingOrder && (!cart.length || menuState))) return;
   if (!pendingOrder) {
     const fields = new FormData(form);
+    const paymentMethod = fields.get("paymentMethod") === "card" ? "card" : "cash";
+    fields.delete("paymentMethod");
     const customer = Object.fromEntries([...fields].map(([key, value]) => [key, value.trim()]));
     if (!customer.name || !customer.address || !/^[+\d() .-]+$/.test(customer.phone) || customer.phone.replace(/\D/g, "").length < 7) {
       orderError = "checkDetails";
@@ -222,6 +227,7 @@ async function placeOrder(event) {
       id: crypto.randomUUID(),
       items: cart.map(({ id, price, quantity }) => ({ id, price, quantity })),
       total: cartTotal().total,
+      paymentMethod,
       customer,
     };
   }
@@ -231,7 +237,7 @@ async function placeOrder(event) {
   renderCart();
   try {
     const sent = await window.thefoxCloud.createOrder(pendingOrder);
-    lastReceipt = { reference: deliveryOrderReference(sent.id), total: sent.total };
+    lastReceipt = { reference: deliveryOrderReference(sent.id), total: sent.total, paymentMethod: pendingOrder.paymentMethod };
     pendingOrder = undefined;
     cart = [];
     saveCart();

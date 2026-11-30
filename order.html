@@ -45,7 +45,7 @@
           <h1 data-i18n="freshDoor">Fresh from The Fox to your door.</h1>
           <ul class="delivery-facts">
             <li><i data-lucide="bike"></i><span data-i18n="deliveryFeeLabel">Delivery fee</span><span id="heroFee"></span></li>
-            <li><i data-lucide="banknote"></i><span data-i18n="cash">Cash on delivery</span></li>
+            <li><i data-lucide="wallet"></i><span data-i18n="cashOrCard">Cash or card on delivery</span></li>
           </ul>
         </div>
       </section>
@@ -113,8 +113,18 @@
               <span data-i18n="optionalNotes">Order notes (optional)</span>
               <textarea name="notes" rows="2" maxlength="500"></textarea>
             </label>
+            <fieldset class="payment-options" id="paymentOptions">
+              <legend data-i18n="paymentMethod">Payment method</legend>
+              <label>
+                <input type="radio" name="paymentMethod" value="cash" checked />
+                <i data-lucide="banknote"></i><span data-i18n="cash">Cash on delivery</span>
+              </label>
+              <label>
+                <input type="radio" name="paymentMethod" value="card" />
+                <i data-lucide="credit-card"></i><span data-i18n="cardOnDelivery">Card on delivery</span>
+              </label>
+            </fieldset>
             <button class="delivery-button" id="submitOrder" type="submit" data-i18n="placeOrder">Place delivery order</button>
-            <p class="payment-note"><i data-lucide="banknote"></i><span data-i18n="cash">Cash on delivery</span></p>
           </form>
         </aside>
       </div>

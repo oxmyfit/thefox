@@ -24,6 +24,10 @@ create table if not exists public.orders (
   customer_notes text not null default ''
 );
 
+alter table public.orders
+  add column if not exists payment_method text not null default 'cash'
+    check (payment_method in ('cash', 'card'));
+
 create table if not exists public.reservations (
   id text primary key,
   created_at timestamptz not null default now(),
@@ -142,9 +146,13 @@ $$;
 revoke all on function public.delivery_orders_for_day(date) from public, anon;
 grant execute on function public.delivery_orders_for_day(date) to authenticated;
 
+-- Replace the previous signature. The default keeps existing checkout clients working.
+drop function if exists public.place_delivery_order(uuid, jsonb, numeric, text, text, text, text);
+
 create or replace function public.place_delivery_order(
   order_id uuid, requested_items jsonb, expected_total numeric,
-  full_name text, phone text, delivery_address text, notes text
+  full_name text, phone text, delivery_address text, notes text,
+  p_payment_method text default 'cash'
 )
 returns jsonb
 language plpgsql
@@ -162,6 +170,9 @@ begin
   phone := btrim(phone);
   delivery_address := btrim(delivery_address);
   notes := btrim(coalesce(notes, ''));
+  if p_payment_method is null or p_payment_method not in ('cash', 'card') then
+    raise exception 'invalid_payment_method';
+  end if;
   if order_id is null or expected_total is null
     or coalesce(char_length(full_name), 0) not between 1 and 100
     or coalesce(char_length(delivery_address), 0) not between 1 and 300
@@ -174,7 +185,8 @@ begin
 
   -- A retry after an interrupted connection returns the existing order receipt.
   select total into saved_total from public.orders
-    where id = order_id::text and customer_phone = phone and abs(total - expected_total) <= 0.000001;
+    where id = order_id::text and customer_phone = phone and payment_method = p_payment_method
+      and abs(total - expected_total) <= 0.000001;
   if found then
     return jsonb_build_object('id', order_id, 'total', saved_total);
   end if;
@@ -204,13 +216,13 @@ begin
     raise exception 'menu_changed';
   end if;
 
-  insert into public.orders (id, items, total, customer_name, customer_phone, customer_address, customer_notes)
-    values (order_id::text, priced_items, priced_total, full_name, phone, delivery_address, notes)
+  insert into public.orders (id, items, total, customer_name, customer_phone, customer_address, customer_notes, payment_method)
+    values (order_id::text, priced_items, priced_total, full_name, phone, delivery_address, notes, p_payment_method)
     on conflict (id) do nothing returning total into saved_total;
 
   if not found then
     select total into saved_total from public.orders
-      where id = order_id::text and customer_phone = phone and total = priced_total;
+      where id = order_id::text and customer_phone = phone and total = priced_total and payment_method = p_payment_method;
     if not found then raise exception 'invalid_order_reference'; end if;
   end if;
 
@@ -218,8 +230,8 @@ begin
 end
 $$;
 
-revoke all on function public.place_delivery_order(uuid, jsonb, numeric, text, text, text, text) from public;
-grant execute on function public.place_delivery_order(uuid, jsonb, numeric, text, text, text, text) to anon, authenticated;
+revoke all on function public.place_delivery_order(uuid, jsonb, numeric, text, text, text, text, text) from public;
+grant execute on function public.place_delivery_order(uuid, jsonb, numeric, text, text, text, text, text) to anon, authenticated;
 
 create or replace function public.replace_delivery_menu(menu jsonb)
 returns void
@@ -309,4 +321,5 @@ begin
   end if;
 end $$;
 
+notify pgrst, 'reload schema';
 commit;

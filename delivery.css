@@ -95,7 +95,7 @@
 }
 
 .delivery-button svg, .dish-add svg, .cart-heading svg, .delivery-search svg,
-.payment-note svg, .delivery-facts svg, .order-feedback svg, .admin-card svg {
+.payment-options svg, .delivery-facts svg, .order-feedback svg, .admin-card svg {
   flex: none;
   width: 18px;
   height: 18px;
@@ -312,7 +312,30 @@
 .delivery-form label { gap: 4px; font-size: 0.8rem; font-weight: 650; color: var(--ink); }
 .delivery-form input, .delivery-form textarea { font-size: 16px; padding-block: 8px; }
 .delivery-form .delivery-button { margin-top: 3px; }
-.payment-note { display: flex; justify-content: center; align-items: center; gap: 7px; margin: 0; color: var(--muted); font-size: 0.8rem; }
+.payment-options { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.payment-options legend { margin-bottom: 5px; padding: 0; font-size: 0.8rem; font-weight: 700; }
+.payment-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 1px solid var(--delivery-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #fff;
+  cursor: pointer;
+}
+.payment-options label:has(input:checked) { background: #f8e9df; border-color: #d7a899; }
+.payment-options input[type="radio"] {
+  flex: none;
+  width: 1rem;
+  min-height: 0;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--delivery-accent);
+}
+.payment-options:disabled label { cursor: default; opacity: 0.75; }
 .checkout-message, .admin-feedback { margin: 0 0 12px; color: #8a2d1a; font-size: 0.88rem; font-weight: 650; }
 .checkout-message:empty, .admin-feedback:empty { display: none; }
 .order-feedback {
@@ -534,6 +557,7 @@ html:has(.cart-dialog[open]), body:has(.cart-dialog[open]) { overflow: hidden; }
 .order-contact { display: grid; gap: 6px; margin-block: 13px; font-size: 0.9rem; }
 .order-contact > * { display: flex; align-items: start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
 .order-contact svg { margin-top: 2px; color: var(--muted); }
+.order-contact .order-payment { color: #632b1c; }
 .order-contact a { color: #8c301e; text-decoration: underline; text-underline-offset: 3px; }
 .order-contact .order-note {
   border-radius: 8px;

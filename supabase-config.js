@@ -124,6 +124,7 @@ if (window.supabase) {
         status: order.status,
         items: Array.isArray(order.items) ? order.items : [],
         total: Number(order.total),
+        paymentMethod: order.payment_method === "card" ? "card" : "cash",
         customer: {
           name: order.customer_name,
           phone: order.customer_phone,
@@ -142,6 +143,7 @@ if (window.supabase) {
         phone: order.customer.phone,
         delivery_address: order.customer.address,
         notes: order.customer.notes,
+        p_payment_method: order.paymentMethod,
       });
 
       if (error) throw error;

@@ -60,6 +60,7 @@ function renderOrders() {
     const phone = String(customer.phone || "").replace(/[^+\d]/g, "");
     const id = escapeDeliveryText(order.id);
     const saving = updating.has(order.id) ? "disabled" : "";
+    const cardPayment = order.paymentMethod === "card";
     return `
       <article class="admin-card" data-order-id="${id}" tabindex="-1">
         <header class="admin-card-header">
@@ -73,6 +74,8 @@ function renderOrders() {
           <p><i data-lucide="map-pin"></i><span>${escapeDeliveryText(customer.address || "Address unavailable")}</span></p>
           ${phone ? `<a href="tel:${phone}"><i data-lucide="phone"></i><span>${escapeDeliveryText(customer.phone)}</span></a>`
             : `<p><i data-lucide="phone"></i><span>${escapeDeliveryText(customer.phone || "Phone unavailable")}</span></p>`}
+          <p class="order-payment"><i data-lucide="${cardPayment ? "credit-card" : "banknote"}"></i>
+            <strong>${cardPayment ? "Card on delivery" : "Cash on delivery"}</strong></p>
           ${customer.notes ? `<p class="order-note"><i data-lucide="sticky-note"></i><span><strong>Order notes</strong><br />${escapeDeliveryText(customer.notes)}</span></p>` : ""}
         </div>
         <ul class="admin-order-lines">
