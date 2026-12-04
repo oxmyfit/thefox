@@ -59,6 +59,7 @@ async function changeMenu(mutation) {
 function resetForm() {
   form.reset();
   form.elements.id.value = "";
+  form.elements.position.value = menu.length + 1;
   editMenuPhoto(null);
   document.querySelector("#formTitle").textContent = "Add Menu Item";
 }
@@ -165,7 +166,8 @@ function renderMenuRows() {
             </div>
           </td>
           <td>${escapeDeliveryText(item.category)}</td>
-          <td>${deliveryMoney(item.price)}</td>
+          <td>${menuPriceMarkup(item)}</td>
+          <td>${item.position + 1}</td>
           <td>${item.featured ? '<span class="badge">Featured</span>' : "Standard"}</td>
           <td>
             <div class="table-actions">
@@ -180,7 +182,7 @@ function renderMenuRows() {
         </tr>
       `,
     )
-    .join("") : `<tr><td colspan="5">${menuReady ? "No matching menu items." : "Menu unavailable."}</td></tr>`;
+    .join("") : `<tr><td colspan="6">${menuReady ? "No matching menu items." : "Menu unavailable."}</td></tr>`;
 
   window.lucide?.createIcons();
 }
@@ -302,6 +304,7 @@ form.addEventListener("submit", async (event) => {
     description: data.description.trim(),
     category: data.category,
     price: Number(data.price),
+    priceLabel: data.priceLabel.trim(),
     featured: data.featured === "on",
   };
   if (!item.name) {
@@ -310,13 +313,18 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   const existing = menu.find((entry) => entry.id === id);
-  const position = existing?.position ?? (menu.length ? menu[0].position - 1 : 0);
+  const requestedPosition = Math.max(1, Math.floor(Number(data.position) || menu.length + 1));
+  const reordered = menu.filter((entry) => entry.id !== id);
+  reordered.splice(Math.min(requestedPosition - 1, reordered.length), 0, item);
+  const normalized = reordered.map((entry, index) => ({ ...entry, position: index }));
+  const position = normalized.findIndex((entry) => entry.id === id);
   const file = photoInput.files[0];
   const previousPath = savedPhoto?.imagePath;
   const changePhoto = Boolean(file || removeSavedPhoto);
   if (await changeMenu(async () => {
     const photo = changePhoto ? { previousPath, blob: file ? await cropMenuPhoto(file) : null } : undefined;
     await window.thefoxCloud.saveMenuItem(item, position, Boolean(data.id), photo);
+    await window.thefoxCloud.saveMenu(normalized, menu);
   })) resetForm();
 });
 
@@ -332,6 +340,8 @@ rows.addEventListener("click", (event) => {
     form.elements.description.value = item.description;
     form.elements.category.value = item.category;
     form.elements.price.value = item.price;
+    form.elements.priceLabel.value = item.priceLabel || "";
+    form.elements.position.value = item.position + 1;
     form.elements.featured.checked = item.featured;
     editMenuPhoto(item);
     document.querySelector("#formTitle").textContent = "Edit Menu Item";

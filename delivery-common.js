@@ -7,6 +7,10 @@ function deliveryMoney(value) {
   return `${Number(value).toLocaleString(locale, { maximumFractionDigits: 2 })} ALL`;
 }
 
+function menuPriceMarkup(item) {
+  return item.priceLabel ? escapeDeliveryText(item.priceLabel) : deliveryMoney(item.price);
+}
+
 function escapeDeliveryText(value) {
   const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   return String(value ?? "").replace(/[&<>"']/g, (character) => entities[character]);

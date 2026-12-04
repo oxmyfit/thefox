@@ -38,7 +38,7 @@ function renderMenu() {
             <p>${escapeDeliveryText(item.description)}</p>
           </div>
         </div>
-        <span class="price">${deliveryMoney(item.price)}</span>
+        <span class="price">${menuPriceMarkup(item)}</span>
       </article>`).join("");
   }
 

@@ -11,6 +11,7 @@ if (window.supabase) {
     name: item.name,
     description: item.description || "",
     price: Number(item.price),
+    price_label: item.priceLabel || "",
     featured: item.featured,
     position,
   });
@@ -33,7 +34,7 @@ if (window.supabase) {
     async getMenu() {
       const { data, error, status } = await window.thefoxSupabase
         .from("menu_items")
-        .select("id, category, name, description, price, featured, position, image_path")
+        .select("id, category, name, description, price, price_label, featured, position, image_path")
         .order("position", { ascending: true })
         .order("id", { ascending: true });
 
@@ -44,6 +45,7 @@ if (window.supabase) {
         name: item.name,
         description: item.description || "",
         price: Number(item.price),
+        priceLabel: item.price_label || "",
         featured: Boolean(item.featured),
         position: item.position,
         imagePath: item.image_path ?? null,

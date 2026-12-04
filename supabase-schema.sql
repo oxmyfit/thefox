@@ -6,11 +6,13 @@ create table if not exists public.menu_items (
   name text not null,
   description text not null default '',
   price numeric not null default 0,
+  price_label text not null default '',
   featured boolean not null default false,
   position integer not null default 0
 );
 
 alter table public.menu_items add column if not exists image_path text;
+alter table public.menu_items add column if not exists price_label text not null default '';
 
 create table if not exists public.orders (
   id text primary key,
@@ -241,14 +243,15 @@ as $$
 begin
   if not public.is_thefox_staff() then raise exception 'staff_access_required'; end if;
   lock table public.menu_items in share row exclusive mode;
-  insert into public.menu_items (id, category, name, description, price, featured, position)
-    select item.id, item.category, item.name, item.description, item.price, item.featured, item.position
-    from jsonb_to_recordset(menu) as item(id text, category text, name text, description text, price numeric, featured boolean, position integer)
+  insert into public.menu_items (id, category, name, description, price, price_label, featured, position)
+    select item.id, item.category, item.name, item.description, item.price, coalesce(item.price_label, ''), item.featured, item.position
+    from jsonb_to_recordset(menu) as item(id text, category text, name text, description text, price numeric, price_label text, featured boolean, position integer)
     on conflict (id) do update set
       category = excluded.category,
       name = excluded.name,
       description = excluded.description,
       price = excluded.price,
+      price_label = excluded.price_label,
       featured = excluded.featured,
       position = excluded.position;
   -- This is an upsert/restore operation. Never delete rows here: a stale

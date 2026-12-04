@@ -116,7 +116,7 @@ function renderMenu() {
               </div>
             </div>
             <div class="dish-controls">
-              <strong>${deliveryMoney(item.price)}</strong>
+              <strong>${menuPriceMarkup(item)}</strong>
               <button class="dish-add" type="button" data-add="${escapeDeliveryText(item.id)}"
                 aria-label="${escapeDeliveryText(`${theFoxText("addItem")} ${item.name}`)}">
                 <i data-lucide="plus"></i><span>${theFoxText("addItem")}</span>
