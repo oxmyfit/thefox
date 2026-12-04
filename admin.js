@@ -346,7 +346,15 @@ rows.addEventListener("click", (event) => {
 search.addEventListener("input", renderMenuRows);
 document.querySelector("#clearForm").addEventListener("click", resetForm);
 document.querySelector("#resetMenu").addEventListener("click", async () => {
-  if (await changeMenu(() => window.thefoxCloud.saveMenu(defaultMenu, menu))) resetForm();
+  const starterIds = new Set(defaultMenu.map((item) => item.id));
+  const existingById = new Map(menu.map((item) => [item.id, item]));
+  // Restore/update the starter items while retaining every custom product.
+  // Bulk menu replacement must never be able to erase products accidentally.
+  const restored = [
+    ...defaultMenu.map((item) => ({ ...existingById.get(item.id), ...item })),
+    ...menu.filter((item) => !starterIds.has(item.id)),
+  ].map((item, position) => ({ ...item, position }));
+  if (await changeMenu(() => window.thefoxCloud.saveMenu(restored, menu))) resetForm();
 });
 document.querySelector("#exportMenu").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(menu, null, 2)], { type: "application/json" });

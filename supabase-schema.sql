@@ -251,8 +251,9 @@ begin
       price = excluded.price,
       featured = excluded.featured,
       position = excluded.position;
-  delete from public.menu_items as saved
-    where not exists (select 1 from jsonb_to_recordset(menu) as item(id text) where item.id = saved.id);
+  -- This is an upsert/restore operation. Never delete rows here: a stale
+  -- browser payload or a starter-menu reset must not remove custom products.
+  -- Individual product deletion is handled by the staff table DELETE action.
 end
 $$;
 
